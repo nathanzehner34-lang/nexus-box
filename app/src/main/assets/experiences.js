@@ -807,6 +807,133 @@ void main(){
       .replace('gl_FragColor=vec4(clamp(col,0.,1.),1.);', 'gl_FragColor=vec4(clamp(col,0.,1.),ldA);');
   }
 
+  // THE DREAM LAYER: a shared second pass over every Liquid Dreams experience. The experience is drawn
+  // into a texture, then this pass turns it into a living dreamscape:
+  //  - LIQUID MEMORY: the previous finished frame is carried along a slowly evolving curl-noise current,
+  //    its hue drifting, and melted back into the new one, so colour streams, folds, smears and dissolves
+  //    instead of being redrawn from scratch. The current never repeats (two incommensurate noise scales).
+  //  - THE VEIL: translucent liquid sheets drift across the foreground, refracting the scene behind them
+  //    with a prismatic split, rimmed with thin-film colour and laced with caustics.
+  //  - THE DEEP: a second, slower, darker copy of the scene turns far behind, showing through the shadows.
+  //  - FOLDING: the whole scene is folded and stretched by the large current (bass makes it heave).
+  // Music: bass folds and heaves the space and thickens the veil; mids drive the current and the colour
+  // drift; treble draws caustics and fine shimmer; each kick sends a wave through the veil from a new
+  // place; build-ups deepen the memory, and drops and other big moments set off a METAMORPHOSIS: the
+  // memory swirls into a vortex, the veil surges and colours sweep through the trails.
+  // Never white: the light that every channel shares is pulled back where it gets bright.
+  var LD_DREAM_SHADER = `
+uniform sampler2D scene, hist;
+uniform float flowT, bassL, midL, highL, energyL, kickL, hatL, morph, morphSpin, hasHist, lowM, quality, stepK, moveK, gravStr;
+uniform vec4 musX, dreamA, dreamB;
+uniform vec2 gravPos, kickPos;
+uniform vec3 palA, palB, palC;
+vec2 curlDL(vec2 p){float e=.4;return vec2(noise(p+vec2(0.,e))-noise(p-vec2(0.,e)),noise(p-vec2(e,0.))-noise(p+vec2(e,0.)))/(2.*e);}
+vec3 hueDL(vec3 c,float a){vec3 k=vec3(.57735);float ca=cos(a);return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca);}
+// the same kind of current from a few waves (no noise lookups): for the 2 GB box. A stream function of two
+// warped waves at unrelated frequencies, so it still never repeats; its exact curl keeps it swirling.
+vec2 curlLiteDL(vec2 p,float t){
+ float B=p.y*.9-t*.05,A=p.x*1.3+t*.07+1.7*sin(B),D=p.x*1.1+t*.043,C=p.y*1.7-t*.061+1.3*sin(D);
+ float dx=.5*cos(A)*1.3+.5*cos(C)*1.3*cos(D)*1.1,dy=.5*cos(A)*1.7*cos(B)*.9+.5*cos(C)*1.7;
+ return vec2(dy,-dx)*.45;
+}
+mat2 rotDL(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
+float lumDL(vec3 c){return dot(c,vec3(.299,.587,.114));}
+void main(){
+ vec2 uv=gl_FragCoord.xy/res;
+ float asp=res.x/res.y;
+ vec2 p=(uv-.5)*vec2(asp,1.);
+ float t=flowT;
+ vec2 toUv=vec2(1./asp,1.);
+ // the great current: two scales that drift at unrelated speeds, so the pattern never comes round again
+ vec2 cA=quality>.5?curlDL(p*.85+vec2(t*.062,-t*.037)+dreamB.xy*t*.03):curlLiteDL(p*.85+dreamB.xy*t*.03,t*.9);
+ vec2 cB=quality>.5?curlDL(p*1.9+vec2(-t*.05,t*.083)+cA*.5):vec2(sin(p.y*2.3+t*.23+cA.x*2.),cos(p.x*2.1-t*.19+cA.y*2.))*.6;
+ vec2 cur=cA*.75+cB*.35;
+ // the TIDE: the dream's own slow breathing (two unrelated periods), lifted by the music's energy, so the
+ // liquid behaviour is always present and swells and ebbs on its own even between big moments
+ float tide=clamp(.32+.14*sin(t*.043)+.1*sin(t*.071+1.3)+energyL*.28,0.,1.);
+ // FOLDING: the scene itself is folded along the current; bass heaves it, a metamorphosis bends it hard
+ float foldAmt=(.02+tide*.03+bassL*.025+morph*.06+musX.y*.01)*dreamA.w*moveK;
+ vec2 suv=uv+cur*foldAmt*toUv;
+ // THE VEIL: translucent liquid lenses drifting in front. Their surface is a few waves laid on space that
+ // the current has already bent, so the lenses swell, stretch and merge rather than marching in lines.
+ vec2 w=p*1.15+cur*1.1+cA.yx*.4;
+ float sp=.5+midL*.4;
+ float a1=w.x*1.6+w.y*.7+t*.19*sp,a2=-w.x*.9+w.y*1.7-t*.15*sp,a3=(w.x*1.3+w.y)*2.6+t*.27*sp+cB.x*1.5;
+ float h=sin(a1)*.5+sin(a2)*.38+sin(a3)*.14;
+ vec2 g=cos(a1)*.5*vec2(1.6,.7)+cos(a2)*.38*vec2(-.9,1.7)+cos(a3)*.14*vec2(3.4,2.6);
+ // treble: a fine shimmer runs over the surface
+ float a4=w.x*7.3-w.y*5.1+t*1.3+h*3.;g+=cos(a4)*vec2(7.3,-5.1)*.03*highL;
+ // each kick: a wave through the veil from a new place on the screen
+ {vec2 d=p-kickPos;float r=length(d)+1e-3,ka=musX.w;float ring=exp(-pow((r-ka*.75)/.1,2.))*exp(-ka*1.5);
+  g+=d/r*sin((r-ka*.75)*36.)*ring*(2.+kickL*2.5);}
+ // where the veil lies: sheets that drift through, never a flat filter over everything
+ vec2 cq=p*.7+vec2(t*.028,t*.019)+cur*.45+dreamB.xy*t*.015;
+ float cov=smoothstep(.3,.7,quality>.5?noise(cq):.5+.3*sin(cq.x*2.3+sin(cq.y*1.7))*sin(cq.y*2.1-sin(cq.x*1.3)+1.)+.2*sin(cq.x*1.1-cq.y*1.9));
+ cov=(cov*.8+.2)*dreamA.y*(.8+bassL*.35+morph*.5);
+ vec2 off=g*(.016+tide*.02+bassL*.016+morph*.03)*cov*toUv;
+ // prismatic refraction: the three colours bend by different amounts
+ vec3 col;
+ col.r=texture2D(scene,suv+off*1.3).r;
+ col.g=texture2D(scene,suv+off).g;
+ col.b=texture2D(scene,suv+off*.7).b;
+ vec3 base=col;
+ // THE DEEP: a darker, slower copy of the world far behind, turning the other way, seen through the shadows
+ {float z=1.6+.15*sin(t*.023)-bassL*.06;
+  vec2 dp=rotDL(-t*.009+.6*sin(t*.004))*p/z+cur*.05+vec2(.08*sin(t*.011),.06*cos(t*.013));
+  vec3 deep=texture2D(scene,.5+dp*toUv).rgb;
+  deep=hueDL(deep,.9+.3*sin(t*.017));
+  deep*=deep*1.3;
+  float dark=1.-smoothstep(.02,.22,lumDL(base));
+  col+=deep*dark*dreamA.z*(.4+tide*.25);}
+ // veil light: thin-film colour on the lens rims, a sheen, and caustic contours drawn by the treble
+ vec3 n=normalize(vec3(-g*.42,1.));
+ float fres=pow(1.-n.z,1.3);
+ vec3 film=hueDL(mix(palB,palC,.3),h*2.4+t*.05+dreamB.w);
+ float filmK=fres*cov*(.42+midL*.2+morph*.3);
+ col=col*(1.-filmK*.25)+film*filmK;
+ float spec=pow(max(dot(reflect(vec3(0.,0.,-1.),n),normalize(vec3(-.4,.55,.75))),0.),22.);
+ col+=mix(palB,palC,.45)*spec*cov*.16;
+ float cs=pow(1.-abs(sin(h*5.+a4*.12-t*.3)),7.)*smoothstep(.2,.8,length(g));
+ col+=mix(palB,palC,.6)*cs*cov*(.015+highL*.22+hatL*.15);
+ // LIQUID MEMORY: the last frame, carried by the current (and outward, sideways or inward, depending on
+ // the experience), pulled into a vortex during a metamorphosis and into the Gravity Point, hue drifting
+ vec2 v=cur*(.003+tide*.005+bassL*.005+midL*.003+morph*.008)+dreamB.xy*.0014+p*dreamB.z*(.003+energyL*.002);
+ float pr=length(p);
+ v+=vec2(-p.y,p.x)*morph*morphSpin*.014*exp(-pr*.8);
+ {vec2 gd=p-gravPos;float gr=length(gd)+1e-3;v-=gd/gr*max(gravStr,0.)*.008*exp(-gr*2.);}
+ vec3 mem=texture2D(hist,uv-v*stepK*toUv).rgb;
+ mem=hueDL(mem,dreamB.w*(.006+tide*.012+midL*.025+morph*.07)*stepK);
+ float fb=clamp(dreamA.x*(.45+tide*.4+musX.y*.15+morph*.35),0.,.93)*(1.-lowM*.55)*hasHist;
+ // on each kick the fresh frame punches through crisp, then the memory flows back in behind it
+ fb*=1.-kickL*.6;
+ // only light leaves trails (shadows stay deep): bright colour streams and melts into the dark behind it
+ float ml=lumDL(mem),cl=lumDL(col);
+ float trail=fb*smoothstep(.1,.45,ml)*smoothstep(-.02,.12,ml-cl);
+ col=mix(col,mem*.97,trail*.85);
+ col=mix(col,mem*.97,fb*.18*smoothstep(.12,.4,cl));
+ // depth grade: shadows sink, colour deepens, and the light every channel shares is pulled back (never white)
+ float L=lumDL(col);
+ col*=.5+.5*smoothstep(.02,.32,L);
+ col=max(mix(vec3(L),col,1.14),0.);
+ float mn=min(col.r,min(col.g,col.b));
+ col-=vec3(mn)*smoothstep(.4,.85,mn)*.45;
+ gl_FragColor=vec4(clamp(col,0.,1.),1.);
+}
+`;
+  var LD_BLIT_SHADER = 'uniform sampler2D src;void main(){gl_FragColor=vec4(texture2D(src,gl_FragCoord.xy/res).rgb,1.);}';
+  // Each experience's own character in the dream layer, so they stay distinct:
+  // A = memory (trails), veil, the deep, folding; B = current direction x, y, outward(+)/inward(-) drift, colour drift
+  var LD_DREAM_STYLE = [
+    { a: [.92, .7, .6, 1], b: [0, .7, .15, .6] },      // Deep Flow: ink smoke rising through the water
+    { a: [.5, 1, .5, .6], b: [.25, .35, 0, 1] },       // Iridescence: glass first, light memory
+    { a: [.86, .6, .7, .8], b: [1, .08, 0, .5] },      // Ether: silk trailing sideways
+    { a: [.45, .95, .4, 1.15], b: [0, -.2, .08, .3] }, // Liquid Chrome: heavy refraction, molten folds
+    { a: [.95, .5, .9, .9], b: [0, 0, .8, .7] },       // Cosmic Melt: streaming toward you through depth
+    { a: [.7, .8, .6, 1], b: [.1, .2, -.35, .5] },     // Organic: drawn inward, breathing
+    { a: [.82, .7, .5, 1.2], b: [.85, -.2, 0, .9] },   // Chromatic Flow: rivers running across
+    { a: [.66, .6, 1, .7], b: [0, 0, .6, 1] }          // Prismatic Depths: the deep and the journey forward
+  ];
+
   // LIQUID DREAMS — eight composed GPU experiences with rich palettes, independent Experience and
   // Color Shift cycling, Colour Wave (tap) and Gravity Point (press and hold) touch interaction.
   var LD_ENVIRONMENTS = [
@@ -1118,6 +1245,7 @@ void main(){
       if (trackTimer) clearInterval(trackTimer);
       if (glc) { glc.style.opacity = ''; glc.style.transition = ''; }
       layer.style.background = '';
+      dreamFree(); dreamP = null;
       if (ldGpuActive) { glStop(); ldGpuActive = false; }
       GLX = oldGLX;
       delete XP.liquidDebug;
@@ -1166,10 +1294,72 @@ void main(){
       }
       cx.globalCompositeOperation = 'source-over';
     }
+    // ---- the dream layer (see LD_DREAM_SHADER): the experience renders into `scene`, the dream pass melts
+    // it with the last finished frame into one of two memory textures, and that is copied to the screen.
+    // If the GPU cannot render to a texture, the experience is drawn straight to the screen as before.
+    var dream2 = null, dreamP = null, dreamFailed = false, dreamCur = 0, dreamHas = 0, dreamLastNow = -1;
+    var morph = 0, morphSpin = 1, morphAt = -1e9, morphCount = 0, buildPeak = 0, energySlow = 0, kickPos = [0, 0], kickN = 0;
+    function dreamRt(w, h) {
+      var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      var fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      var ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (!ok) { try { gl.deleteFramebuffer(fb); gl.deleteTexture(tex); } catch (e) {} return null; }
+      return { tex: tex, fb: fb };
+    }
+    function dreamFree() {
+      if (dream2 && gl) ['scene', 'h0', 'h1'].forEach(function (k) { var t = dream2[k]; if (t) { try { gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex); } catch (e) {} } });
+      dream2 = null; dreamHas = 0;
+      if (gl) { try { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null); } catch (e) {} }
+    }
+    function dreamReady() {
+      if (dreamFailed || !gl || !glc) return false;
+      var w = glc.width, h = glc.height;
+      if (dream2 && dream2.w === w && dream2.h === h) return true;
+      dreamFree();
+      try {
+        var d = { w: w, h: h, scene: dreamRt(w, h), h0: dreamRt(w, h), h1: dreamRt(w, h) };
+        dream2 = d;
+        if (!d.scene || !d.h0 || !d.h1) { dreamFree(); dreamFailed = true; return false; }
+        if (!dreamP) {
+          var comp = glUse('ld-dream', LD_DREAM_SHADER), compProg = glProgs['ld-dream'];
+          var blit = glUse('ld-blit', LD_BLIT_SHADER), blitProg = glProgs['ld-blit'];
+          if (!comp || !blit) { dreamFree(); dreamFailed = true; return false; }
+          dreamP = { comp: comp, compProg: compProg, blit: blit, blitProg: blitProg };
+        }
+        dreamHas = 0;
+        return true;
+      } catch (e) { dreamFree(); dreamFailed = true; return false; }
+    }
+    function dreamTex(prog, name, unit, t) {
+      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+      if (!(name in prog.loc)) prog.loc[name] = gl.getUniformLocation(prog, name);
+      gl.uniform1i(prog.loc[name], unit);
+    }
+    function dreamBlit(now) {
+      glUse('ld-blit', LD_BLIT_SHADER);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      dreamTex(dreamP.blitProg, 'src', 0, dream2[dreamCur ? 'h1' : 'h0'].tex);
+      dreamP.blit.draw(now, null, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    // the per-experience character, blended through a change of experience
+    function dreamStyle(mixK) {
+      var A0 = LD_DREAM_STYLE[envFrom] || LD_DREAM_STYLE[0], A1 = LD_DREAM_STYLE[envTo] || LD_DREAM_STYLE[0], k = envFrom === envTo ? 1 : mixK;
+      function lerp(x, y) { return x.map(function (v, i) { return v + (y[i] - v) * k; }); }
+      return { a: lerp(A0.a, A1.a), b: lerp(A0.b, A1.b) };
+    }
     var TAU = Math.PI * 2, lastLevels = [0, 0, 0, 0];
     XP.liquidDebug = function () {
       return { env: state.env, color: state.color, palette: activePaletteKey(), envFrom: envIds[envFrom], envTo: envIds[envTo], envMix: envMix, spectral: spectralNow,
         gravity: { held: grav.held, strength: grav.s, x: grav.x, y: grav.y, spin: grav.spin }, wave: wave ? { x: wave.x, y: wave.y, r: wave.r, max: wave.max, palette: wave.key, queued: !!wave.queued } : null,
+        dream: { on: !!(dream2 && dreamP && !dreamFailed), failed: dreamFailed, morph: morph, morphs: morphCount, memory: dreamHas },
         frames: frames, firstFrame: firstFrame, canvasOpacity: glc ? glc.style.opacity : null, gpu: ldGpuActive, panelOpen: !panel.classList.contains('ld-hidden'),
         audio: { bass: sBass, mid: sMid, high: sHigh, energy: sEnergy, beat: beatHit, kick: kickL, hat: hatL, tempo: tempoK, kicks: kickSeen, hats: hatSeen, sixBand: !!NM }, react: { bass: lastLevels[0], mid: lastLevels[1], high: lastLevels[2], energy: lastLevels[3] },
         play: { visual: { on: play.visual.on, secs: play.visual.secs, dueIn: visualDueAt ? visualDueAt - performance.now() : null }, color: { on: play.color.on, secs: play.color.secs, dueIn: colorDueAt ? colorDueAt - performance.now() : null } } };
@@ -1199,6 +1389,13 @@ void main(){
         // strong kicks in busy passages step the colours along the palette's own flow (never off-palette)
         if (live && M6.kickHit && M6.strength > .8 && M6.energy > .45) colorPhase += .012 * state.colorSpeed * (low ? .4 : 1);
         if (M6.drop) { beatHit = 1; colorPhase += .05 * state.colorSpeed; }
+        // each kick sends a wave through the veil from a new place (golden-ratio steps: spread out, never repeating)
+        if (live && M6.kickHit) { kickN++; kickPos = [(((kickN * .618034) % 1) - .5) * 1.3, (((kickN * .381966 + .2) % 1) - .5) * .8]; }
+        // BIG MOMENTS set off a metamorphosis: a drop, the release after a build-up, or a sudden surge in energy
+        energySlow += ((live ? M6.energy : 0) - energySlow) * Math.min(1, dt / 4000);
+        buildPeak = Math.max(buildPeak * Math.exp(-dt / 6000), live ? M6.build : 0);
+        var big = M6.drop || (buildPeak > .55 && live && M6.build < buildPeak * .4 && M6.kickHit) || (live && M6.kickHit && M6.energy > energySlow + .35 && M6.strength > .7);
+        if (big && now - morphAt > 3500) { morph = Math.max(morph, low ? .5 : 1); morphAt = now; morphSpin = -morphSpin; morphCount++; buildPeak = 0; }
         kickL = live ? M6.kick : kickL * Math.exp(-dt / 200);
         hatL = live ? M6.hat : hatL * Math.exp(-dt / 120);
         // fast songs flow faster, slow songs flow smoother (gently: 0.8x to 1.25x)
@@ -1210,6 +1407,11 @@ void main(){
         sEnergy = ease(sEnergy, live ? Math.min(1.2, b.level) : 0, dt, 250, 1400);
         if (live && b.hit) beatHit = Math.min(1, beatHit + .55 + Math.min(1, b.k) * .45);
         kickL = beatHit; hatL = 0;
+        if (live && b.hit) { kickN++; kickPos = [(((kickN * .618034) % 1) - .5) * 1.3, (((kickN * .381966 + .2) % 1) - .5) * .8]; kickAt = now; }
+        musX = [0, 0, 0, Math.min(9, (now - kickAt) / 1000)];
+        // a big moment without the six-band analysis: a hit far above the recent energy
+        energySlow += ((live ? Math.min(1.2, b.level) : 0) - energySlow) * Math.min(1, dt / 4000);
+        if (live && b.hit && b.level > energySlow + .3 && now - morphAt > 3500) { morph = Math.max(morph, low ? .5 : 1); morphAt = now; morphSpin = -morphSpin; morphCount++; }
       }
       // Music reactivity is always on: sensitivity can be tuned but never switched off, in every experience and palette.
       beatHit *= Math.exp(-dt / 260);
@@ -1239,9 +1441,14 @@ void main(){
       if (wave) { wave.r += sec * (low ? .75 : 1.15); if (wave.r > wave.max) { var q = wave.queued; wave = null; if (q) startWave(q.x, q.y); } }
       var complexity = state.complexity * .5, detail = state.detail * .6;
       if (!HIGH_MEMORY_DEVICE) { complexity = Math.min(.7, complexity); detail = Math.min(.9, detail); }
+      morph *= Math.exp(-dt / 2200);
       var dream = activateDreamShader();
+      // a redraw for a snapshot (no time has passed): show the finished frame again, unchanged
+      if (dream && dt === 0 && dreamHas && dream2 && dreamP && dreamLastNow >= 0) { try { dreamBlit(now); return; } catch (e) {} }
       if (dream) {
         var mixEased = envMix * envMix * (3 - 2 * envMix), aspect = W / H, changing = envFrom !== envTo;
+        var useDream = dreamReady();
+        if (useDream) gl.bindFramebuffer(gl.FRAMEBUFFER, dream2.scene.fb);
         // wait for the incoming experience's program before starting its dissolve (no stall mid-change)
         if (changing && !glReady('ld-env-' + envTo) && envMix < .02 && !ldForce) { envMix = 0; mixEased = 0; ldWait += dt; if (ldWait > 2500) ldForce = true; }
         var passes = changing && mixEased > 0 ? [envFrom, envTo] : [changing ? envFrom : envTo];
@@ -1262,6 +1469,27 @@ void main(){
           dream.v2('gravPos', (grav.x - .5) * aspect, .5 - grav.y); dream.f('gravStr', grav.s); dream.f('gravSpin', grav.spin);
           dream.draw(now, null, 0);
           if (pass === 1) gl.disable(gl.BLEND);
+        }
+        if (useDream) {
+          try {
+            var st = dreamStyle(mixEased), into = dreamCur ? dream2.h0 : dream2.h1, from = dreamCur ? dream2.h1 : dream2.h0;
+            var C = dreamP.comp, P = dreamP.compProg;
+            glUse('ld-dream', LD_DREAM_SHADER);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, into.fb);
+            dreamTex(P, 'scene', 0, dream2.scene.tex); dreamTex(P, 'hist', 1, from.tex);
+            C.f('flowT', flow); C.f('bassL', bassL); C.f('midL', midL); C.f('highL', highL); C.f('energyL', energyL);
+            C.f('kickL', Math.min(1, kickL * react * state.bass)); C.f('hatL', Math.min(1, hatL * react));
+            C.f('morph', morph); C.f('morphSpin', morphSpin); C.f('hasHist', dreamHas ? 1 : 0); C.f('lowM', low ? 1 : 0);
+            C.f('quality', HIGH_MEMORY_DEVICE ? 1 : 0); C.f('stepK', Math.min(2.5, dt / 33.3)); C.f('moveK', moveNow);
+            C.v4a('musX', [Math.min(1, musX[0] * react), musX[1], musX[2], musX[3]]);
+            C.v4a('dreamA', st.a); C.v4a('dreamB', st.b);
+            C.v2('gravPos', (grav.x - .5) * aspect, .5 - grav.y); C.f('gravStr', grav.s);
+            C.v2('kickPos', kickPos[0], kickPos[1]);
+            C.v3('palA', palette[1]); C.v3('palB', palette[2]); C.v3('palC', palette[3]);
+            C.draw(now, null, 0);
+            dreamCur = dreamCur ? 0 : 1; dreamHas = 1; dreamLastNow = now;
+            dreamBlit(now);
+          } catch (e) { dreamFree(); dreamFailed = true; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
         }
         if (!changing) { ldWait = 0; ldForce = false; }
         frames++;

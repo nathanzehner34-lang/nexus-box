@@ -117,6 +117,7 @@ const scenario = `
  const ui = document.querySelector('.ld-ui');
  R.start = { gl: D().gpu, frames: D().frames, firstFrame: D().firstFrame };
  R.f0 = D().frames;
+ await wait(300); R.dreamStart = D().dream;
  // 1. Slow atmospheric: a quiet pad, no percussion.
  await play({ bed: .006, mid: .012, air: .004, floor: .004 }, 5000);
  R.atmospheric = D().audio;
@@ -141,7 +142,7 @@ const scenario = `
  await play({ bed: .004, mid: .02, air: .01, floor: .005, ramp: 1, rampLow: .004, rampMid: .05, rampHigh: .075 }, 4000);
  R.beforeDrop = D().audio;
  await play({ bpm: 120, kick: .22, bed: .06, mid: .05, air: .03, floor: .03 }, 2000);
- R.afterDrop = D().audio;
+ R.afterDrop = D().audio; R.dreamDrop = D().dream;
  const drop = document.getElementById('xpDrop'); R.dropFlashOpacity = drop ? Number(drop.style.opacity || 0) : 0;
  await wait(300);
  // Silence: the analysis must settle rather than hold the last loud reading.
@@ -203,6 +204,9 @@ out.textContent='RESULT='+JSON.stringify(R);
   // 5. Dramatic drop.
   assert(app.afterDrop.bass > app.beforeDrop.bass * 1.4 && app.afterDrop.energy > app.beforeDrop.energy,
     'the drop clearly jumps the audio levels (' + JSON.stringify(app.beforeDrop) + ' -> ' + JSON.stringify(app.afterDrop) + ')');
+  // The dream layer: on from the start with its liquid memory running; the drop sets off a metamorphosis.
+  assert(app.dreamStart && app.dreamStart.on && !app.dreamStart.failed && app.dreamStart.memory === 1, 'the dream layer renders over the experience with its liquid memory running ' + JSON.stringify(app.dreamStart));
+  assert(app.dreamDrop.morphs >= 1, 'a big musical moment sets off a metamorphosis ' + JSON.stringify(app.dreamDrop));
   assert.strictEqual(app.dropFlashOpacity, 0, 'a beat drop never flashes the screen in Liquid Dreams');
 
   // Silence.
