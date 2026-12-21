@@ -11,7 +11,7 @@ On the truck: open **Settings**, tap **DOWNLOAD UPDATE**, then **INSTALL**. Your
     Visual and Colour Play All, Shuffle, Low motion, Clean screen; tap for a colour wave, press and hold
     for Gravity Point, two fingers to shift hue.
   - Tunes itself to the box's graphics chip while it plays. Nothing to set up or test.
-  - Drive calm: softens by itself while the vehicle is moving (needs a GPS speed reading).
+  - Available at all times, with no driving restrictions.
 
 ## Unchanged
 

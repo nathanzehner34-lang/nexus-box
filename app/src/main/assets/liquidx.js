@@ -459,22 +459,7 @@ void main(){
   }
   function saveSettings() { setPref('ldx.settings', JSON.stringify(S)); }
   function savePlay() { setPref('ldx.playAll', JSON.stringify({ visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } })); }
-  // DRIVE CALM: while the box reports the vehicle moving, the picture goes soft by itself (slow, dimmer, no
-  // flashes or lightning bursts, touch effects off). It returns a few seconds after stopping. Without a
-  // speed reading nothing changes; Low motion remains available by hand.
-  var drive = { kmh: -1, calm: false, at: 0, still: 0, lost: 0 };
-  function low() { return S.lowMotion || drive.calm; }
-  function driveTick(now) {
-    if (now - drive.at < 1000) return; drive.at = now;
-    var k = -1; try { if (LDX._speed !== undefined) k = LDX._speed; else if (A && A.speedKmh) k = Number(A.speedKmh()); } catch (e) {}
-    drive.kmh = isFinite(k) ? k : -1;
-    if (drive.kmh > 8) { if (!drive.calm) { drive.calm = true; resetTouch(); if (panel) closePanel(); showToast('Drive calm', 'Softer while moving'); } drive.still = drive.lost = 0; }
-    else if (drive.calm) {
-      if (drive.kmh < 0) { drive.still = 0; if (!drive.lost) drive.lost = now; else if (now - drive.lost > 60000) drive.calm = false; }
-      else if (drive.kmh < 3) { drive.lost = 0; if (!drive.still) drive.still = now; else if (now - drive.still > 8000) drive.calm = false; }
-      else drive.still = drive.lost = 0;
-    }
-  }
+  function low() { return S.lowMotion; }
 
   // ==================================================================
   // GL plumbing
@@ -833,7 +818,6 @@ void main(){
     if (!g.held && Math.abs(g.s) < .002 && Math.abs(g.v) < .004) { g.s = 0; g.v = 0; }
     D.hue += (D.hueT - D.hue) * Math.min(1, dt / (D.hueT > D.hue ? 900 : 1400));
     if (D.wave) { D.wave.r += s * (lo ? .75 : 1.15); if (D.wave.r > D.wave.max) { var wq = D.wave.queued; D.wave = null; if (wq) startWave(wq.x, wq.y); } }
-    driveTick(now);
     // the other worlds compile quietly in the background, one at a time, never during a change
     if (D.xf >= 1 && now > D.compileAt && D.compileNext < WORLDS.length) {
       var P = worldProg(D.compileNext);
@@ -856,7 +840,7 @@ void main(){
     gl.uniform1f(U(P, 'T'), D.T); gl.uniform1f(U(P, 'TR'), (now / 1000) % 3600); gl.uniform1f(U(P, 'Q'), S.complexity < .6 ? Math.max(0, L.q - 1) : L.q);
     gl.uniform1f(U(P, 'XF'), D.xf); gl.uniform1f(U(P, 'KT'), Math.min(9, (now - mu.kickAt) / 1000));
     gl.uniform1f(U(P, 'EV'), sat((now - D.since) / 60000 * (.5 + .5 * S.complexity))); gl.uniform1f(U(P, 'SEED'), D.seed);
-    // sensitivity, bass response and fine detail shape what the picture hears; Low motion / Drive calm soften it
+    // sensitivity, bass response and fine detail shape what the picture hears; Low motion softens it
     var lo = low(), re = S.audio * (lo ? .35 : 1), bk = re * S.bass, dk = re * (.4 + .6 * S.detail), m1 = Math.min;
     gl.uniform4f(U(P, 'B1'), m1(1, mu.bass * bk), m1(1, mu.lowmid * re), m1(1, mu.mid * re), m1(1, mu.high * dk));
     gl.uniform4f(U(P, 'B2'), m1(1, mu.kick * bk), m1(1, mu.snare * re), m1(1, mu.hat * dk), m1(1, mu.energy * re));
@@ -907,7 +891,7 @@ void main(){
     var F = progs.final; useQuad(F); target(null);
     bindTex(F, 'src', 0, rtA.tex); bindTex(F, 'blm', 1, rtBloom1.tex);
     gl.uniform2f(U(F, 'R'), cv.width, cv.height); gl.uniform1f(U(F, 'K'), low() ? 0 : Math.min(1, (mu.kick * .6 + mu.drop * .5) * S.audio));
-    gl.uniform1f(U(F, 'BRT'), S.brightness * (drive.calm ? .72 : 1)); gl.uniform1f(U(F, 'HUE'), D.hue * 1.4);
+    gl.uniform1f(U(F, 'BRT'), S.brightness); gl.uniform1f(U(F, 'HUE'), D.hue * 1.4);
     gl.uniform1f(U(F, 'BLM'), bloomOn ? .55 + mu.energy * .2 : 0); gl.uniform1f(U(F, 'HQ'), L.q > 0 ? 1 : 0); gl.uniform1f(U(F, 'TR'), (now / 1000) % 61);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     var t = rtA; rtA = rtB; rtB = t; frames++;
@@ -1025,7 +1009,7 @@ void main(){
       '<details class="ld-group"><summary>Sound</summary>' + slider('audio', 'Audio sensitivity') + slider('bass', 'Bass response') + '</details>' +
       '<details class="ld-group"><summary>Look</summary>' + slider('brightness', 'Brightness') + slider('detail', 'Fine detail') + slider('complexity', 'Visual complexity') + '</details>' +
       '<details class="ld-group"><summary>Touch &amp; saved looks</summary>' +
-      '<div class="ld-drive"><button type="button" data-action="touch"></button><span>Tap: a new colour spreads from your finger. Press and hold, then drag: Gravity Point. Two fingers: shift hue. Touch effects pause by themselves while the vehicle is moving.</span></div>' +
+      '<div class="ld-drive"><button type="button" data-action="touch"></button><span>Tap: a new colour spreads from your finger. Press and hold, then drag: Gravity Point. Two fingers: shift hue.</span></div>' +
       '<div class="ld-save"><input data-name maxlength="24" placeholder="Name this look"><button type="button" data-action="save">Save</button></div>' +
       '<div class="ld-presets"></div></details>' +
       '<button class="ld-return" type="button" data-action="exit">Return to Nexus</button></section><div class="ld-track" aria-live="polite"></div>';
@@ -1131,11 +1115,10 @@ void main(){
     lines.push('picture ' + sceneW + 'x' + sceneH + ' -> screen ' + cv.width + 'x' + cv.height + '   detail ' + L.q + '   glow ' + (L.bloom ? 'on' : 'off'));
     lines.push('gpu ' + (glInfo.renderer || '?')); lines.push('gl ' + (glInfo.version || '?') + '   max texture ' + glInfo.maxTex + '   memory ' + caps.memGb + ' GB' + (A && A.thermalStatus ? '   heat ' + G.thermal : ''));
     lines.push('music ' + (mu.live ? 'live  ' + mu.bpm.toFixed(0) + ' bpm' : 'none') + '   bass ' + mu.feat.bass.toFixed(2) + ' bright ' + mu.feat.bright.toFixed(2) + ' drive ' + mu.feat.drive.toFixed(2) + ' voice ' + mu.feat.vocal.toFixed(2));
-    lines.push('vehicle ' + (drive.kmh < 0 ? 'speed unknown' : drive.kmh.toFixed(0) + ' km/h') + (drive.calm ? '   DRIVE CALM' : ''));
     ui.querySelector('.ldx-stats').textContent = lines.join('\n');
   }
   // TOUCH. Tap: a new palette spreads from the exact point. Press and hold (or drag): Gravity Point follows
-  // the finger and springs back on release. Two fingers: hue shift. All of it pauses in Drive calm.
+  // the finger and springs back on release. Two fingers: hue shift.
   function uvOf(e) { var r = layer.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height); return [(clamp((e.clientX - r.left) / w, 0, 1) - .5) * (w / h), .5 - clamp((e.clientY - r.top) / h, 0, 1)]; }
   function resetTouch() { Object.keys(gestures).forEach(function (k) { clearTimeout(gestures[k].timer); }); gestures = {}; pointers = 0; if (D) { D.hueT = 0; D.grav.held = false; } }
   function startWave(x, y) {
@@ -1153,7 +1136,7 @@ void main(){
     if (!alive || !ui || ui.contains(e.target)) return;
     wake();
     if (clean) { clean = false; ui.classList.remove('ld-clean'); }
-    if (!S.touch || drive.calm) return;
+    if (!S.touch) return;
     e.preventDefault();
     var u = uvOf(e), id = e.pointerId, g = { start: u, last: u, multi: false, grav: false, timer: 0 };
     gestures[id] = g; pointers++;
@@ -1198,7 +1181,6 @@ void main(){
     caps.particles = mem >= 6 ? 48000 : mem >= 4 ? 28000 : 16000;
     caps.maxLevel = 9;
   }
-  function onVisible() { try { if (A && A.motionWatch) A.motionWatch(!document.hidden && alive); } catch (e) {} }
   function onLost(e) { e.preventDefault(); cancelAnimationFrame(raf); LDX.contextLost = (LDX.contextLost || 0) + 1; }
   function onRestored() { if (!alive) return; try { teardownGl(true); setupGl(); lastRaf = lastDraw = performance.now(); raf = requestAnimationFrame(frame); } catch (e) {} }
   function setupGl() {
@@ -1241,7 +1223,7 @@ void main(){
     layer.appendChild(cv);
     try { gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }) || cv.getContext('experimental-webgl'); } catch (e) { gl = null; }
     if (!gl) { layer.removeChild(cv); cv = null; return false; }
-    loadSettings(); drive = { kmh: -1, calm: false, at: 0, still: 0, lost: 0 };
+    loadSettings();
     mu = newMusic(); D = newDirector(); G = newGovernor();
     probe(); G.level = clamp(gpuGuess(), 0, caps.maxLevel); setupGl();
     if (LDX.errors.length) { LDX.stop(); return false; }
@@ -1258,8 +1240,6 @@ void main(){
     layer.classList.add('liquid-dreams'); var xb0 = document.getElementById('xpClose'); if (xb0) xb0.style.display = 'none';
     buildUi();
     layer.addEventListener('pointerdown', pDown); layer.addEventListener('pointermove', pMove); layer.addEventListener('pointerup', pUp); layer.addEventListener('pointercancel', pCancel);
-    document.addEventListener('visibilitychange', onVisible);
-    try { if (A && A.motionWatch) A.motionWatch(true); } catch (e) {}
     cv.addEventListener('webglcontextlost', onLost); cv.addEventListener('webglcontextrestored', onRestored);
     window.addEventListener('resize', sizeCanvas);
     lastRaf = lastDraw = now; G.startedAt = now;
@@ -1273,8 +1253,6 @@ void main(){
     untap();
     window.removeEventListener('resize', sizeCanvas);
     if (layer) { layer.removeEventListener('pointerdown', pDown); layer.removeEventListener('pointermove', pMove); layer.removeEventListener('pointerup', pUp); layer.removeEventListener('pointercancel', pCancel); layer.classList.remove('liquid-dreams'); }
-    document.removeEventListener('visibilitychange', onVisible);
-    try { if (A && A.motionWatch) A.motionWatch(false); } catch (e) {}
     resetTouch(); clearTimeout(idleTimer);
     if (ui) { ui.removeEventListener('click', onClick); ui.removeEventListener('change', onChange); ui.removeEventListener('input', onInput); }
     if (cv) { cv.removeEventListener('webglcontextlost', onLost); cv.removeEventListener('webglcontextrestored', onRestored); }
@@ -1289,7 +1267,7 @@ void main(){
     if (!alive) return { alive: false };
     var st = govStats();
     return { alive: true, world: WORLDS[D.world].id, prevWorld: D.prevWorld >= 0 ? WORLDS[D.prevWorld].id : null, xf: D.xf, palette: D.pal, auto: S.auto, frames: frames, settings: JSON.parse(JSON.stringify(S)), play: { visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } }, presets: presets.length,
-      touch: { wave: D.wave ? { r: D.wave.r, key: D.wave.key } : null, gravity: D.grav.s, held: D.grav.held, hue: D.hue }, drive: { kmh: drive.kmh, calm: drive.calm }, panelOpen: !!(panel && !panel.classList.contains('ld-hidden')), clean: clean, song: D.song,
+      touch: { wave: D.wave ? { r: D.wave.r, key: D.wave.key } : null, gravity: D.grav.s, held: D.grav.held, hue: D.hue }, panelOpen: !!(panel && !panel.classList.contains('ld-hidden')), clean: clean, song: D.song,
       perf: { fps: st.fps, low1: st.low1, mode: G.mode, level: G.level, source: G.source, guess: gpuGuess(), scene: [sceneW, sceneH], canvas: [cv.width, cv.height], dropped: G.dropped, refreshHz: 1000 / G.vs, thermal: G.thermal, thermalCap: G.thermalCap, changes: G.changes, bloom: bloomOn },
       gl: glInfo, caps: { maxCanvas: caps.maxCanvas, particles: caps.particles, memGb: caps.memGb },
       music: { live: mu.live, bass: mu.bass, mid: mu.mid, high: mu.high, kick: mu.kick, snare: mu.snare, hat: mu.hat, energy: mu.energy, vocal: mu.vocal, bpm: mu.bpm, kicks: mu.kickN, snares: mu.snareN, feat: JSON.parse(JSON.stringify(mu.feat)) },
@@ -1300,7 +1278,7 @@ void main(){
   LDX.setAuto = function (on) { if (alive) { S.auto = !!on; syncUi(); } };
   // test hooks: drive frames by hand, read the picture back, force a governor level
   LDX._test = {
-    step: function (now, dt) { step(now, dt); }, ui: function () { return ui; }, tap: function (x, y) { startWave(x, y); }, drive: function () { return drive; }, govFrame: function (now, dt) { govFrame(now, dt); }, gov: function () { return G; }, director: function () { return D; }, music: function () { return mu; },
+    step: function (now, dt) { step(now, dt); }, ui: function () { return ui; }, tap: function (x, y) { startWave(x, y); }, govFrame: function (now, dt) { govFrame(now, dt); }, gov: function () { return G; }, director: function () { return D; }, music: function () { return mu; },
     setLevel: function (l, mode) { G.level = l; if (mode) G.mode = mode; G.locked = true; sizeScene(); }, unlock: function () { G.locked = false; govReset(); },
     setPalette: function (id) { D.pal = id; D.wave = null; D.palC = PALETTES[id].c.map(function (c) { return c.slice(); }); },
     pause: function () { cancelAnimationFrame(raf); }, levels: LEVELS, palettes: PALETTES,

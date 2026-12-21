@@ -35,12 +35,6 @@ grows through it. Only one world is drawn at a time, so a change costs no more t
   sliders, Low motion and touch switch start from what was tuned in the original, whose own settings and
   saved looks are only read, never changed.
 
-## Drive calm
-
-While the box reports the vehicle moving (GPS speed above 8 km/h) the picture softens by itself: slower,
-dimmer, no flashes or lightning bursts, touch effects paused, panel closed. It returns about eight seconds
-after stopping. It is not a lock-out. If the box has no GPS speed reading, nothing changes.
-
 ## Music
 
 It uses the shared six-band analysis in `visuals.js` (bass to air, kick / snare / hi-hat, tempo, beat clock,

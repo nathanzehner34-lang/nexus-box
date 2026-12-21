@@ -223,11 +223,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
     click('[data-action="shuffle"]'); out.shuffled=LDX.debug().world;
     click('[data-action="clean"]'); out.clean=LDX.debug().clean; ptr('pointerdown',6,.5,.5); ptr('pointerup',6,.5,.5); out.cleanWoke=!LDX.debug().clean;
     click('[data-action="stats"]'); T.step(performance.now(),33); await sleep(50); T.step(performance.now()+600,33); out.statsText=q('.ldx-stats').textContent;
-    // Drive calm: moving -> soft and touch paused; stopped -> back by itself
     click('[data-action="lowmotion"]'); if(LDX.debug().settings.lowMotion) click('[data-action="lowmotion"]');
-    T.director().wave=null; var normal=stats().lum; T.pause(); LDX._speed=45; T.step(performance.now()+40000,33); out.calmOn=LDX.debug().drive;
-    var calmLum=stats().lum, pCalm=LDX.debug().palette; ptr('pointerdown',7,.4,.4); ptr('pointerup',7,.4,.4); out.calm={dimmer:calmLum<normal*.95,touchPaused:LDX.debug().palette===pCalm&&!LDX.debug().touch.wave,lum:[normal,calmLum]};
-    LDX._speed=0; var t=performance.now()+45000; T.step(t,33); T.step(t+9500,33); T.step(t+11000,33); out.calmOff=LDX.debug().drive; LDX._speed=undefined;
     out.final=LDX.debug().settings; out.finalPlay=LDX.debug().play; LDX.stop();
     out.origUntouched=[store['p_liquidDreams.settings'],store['p_liquidDreams.presets']];
     out.xpClass=xp.classList.contains('liquid-dreams');
@@ -248,10 +244,10 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert(Gt.brightness[1] > Gt.brightness[0] * 1.2 && Gt.speed === 2 && Gt.audio === .3 && Gt.lowMotion === true, 'sliders and Low motion take effect: ' + JSON.stringify(Gt.brightness));
   assert(Gt.saved === 1 && Gt.afterReset.speed === 1 && Gt.afterLoad.speed === 2 && Gt.afterLoad.lowMotion === true && Gt.afterDelete === 0, 'looks can be saved, loaded and deleted; Defaults restores');
   assert(Gt.playOn.on && Gt.playOn.secs === 10 && Gt.playAdvanced && Gt.colourPlay, 'Visual Play All and Colour Play All advance on their own clocks');
-  assert(Gt.clean && Gt.cleanWoke && /fps/.test(Gt.statsText) && /vehicle/.test(Gt.statsText), 'Clean screen and Stats work');
-  assert(Gt.calmOn.calm && Gt.calm.dimmer && Gt.calm.touchPaused && !Gt.calmOff.calm, 'Drive calm switches on while moving and off after stopping: ' + JSON.stringify([Gt.calmOn, Gt.calm, Gt.calmOff]));
+  assert(Gt.clean && Gt.cleanWoke && /fps/.test(Gt.statsText), 'Clean screen and Stats work');
+  assert(!/speedKmh|motionWatch|Drive calm|driveTick/i.test(ldx) && !/speedKmh|motionWatch/.test(fs.readFileSync(path.join(H.root, 'app/src/main/java/com/nexus/box/MainActivity.java'), 'utf8')), 'no driving restriction of any kind: full access at all times');
   assert(Gt.origUntouched[0] === origBefore && /Mine/.test(Gt.origUntouched[1]), 'the original Liquid Dreams settings and saved looks are untouched');
   assert(!Gt.xpClass && Gt.restored.world === Gt.final.world && Gt.restored.speed === Gt.final.speed && Gt.restoredLooks === 1, 'X remembers its own settings and looks between visits');
-  console.log('features ok: dock, panel, 8 sliders, tap wave, Gravity Point, hue shift, saved looks, Play All, Low motion, Drive calm, settings kept');
+  console.log('features ok: dock, panel, 8 sliders, tap wave, Gravity Point, hue shift, saved looks, Play All, Low motion, settings kept');
   console.log('Liquid Dreams X checks passed');
 })().catch(e => { console.error(e); process.exit(1); });

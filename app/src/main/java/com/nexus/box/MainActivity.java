@@ -1617,34 +1617,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    // Vehicle speed for Liquid Dreams X's Drive calm: GPS updates only while that screen is open.
-    private volatile float motionSpeedMs = -1f;
-    private volatile long motionSpeedAt = 0;
-    private LocationListener motionListener = null;
-
-    private void setMotionWatch(boolean on) {
-        ui.post(() -> {
-            try {
-                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-                if (lm == null) return;
-                if (motionListener != null) { try { lm.removeUpdates(motionListener); } catch (Exception ignored) {} motionListener = null; }
-                if (!on) { motionSpeedAt = 0; return; }
-                motionListener = new LocationListener() {
-                    @Override public void onLocationChanged(Location location) {
-                        if (location != null && location.hasSpeed()) { motionSpeedMs = location.getSpeed(); motionSpeedAt = System.currentTimeMillis(); }
-                    }
-                    @Override public void onStatusChanged(String p, int s, Bundle b) {}
-                    @Override public void onProviderEnabled(String p) {}
-                    @Override public void onProviderDisabled(String p) {}
-                };
-                for (String prov : lm.getProviders(true)) {
-                    if (LocationManager.PASSIVE_PROVIDER.equals(prov)) continue;
-                    try { lm.requestLocationUpdates(prov, 1000L, 0f, motionListener, Looper.getMainLooper()); } catch (SecurityException ignored) {} catch (IllegalArgumentException ignored) {}
-                }
-            } catch (Exception ignored) {}
-        });
-    }
-
     // ---------- JS bridge ----------
 
     private class Bridge {
@@ -1729,16 +1701,6 @@ public class MainActivity extends Activity {
                 android.os.PowerManager power = (android.os.PowerManager) MainActivity.this.getSystemService(Context.POWER_SERVICE);
                 return power == null ? 0 : power.getCurrentThermalStatus();
             } catch (Throwable ignored) { return 0; }
-        }
-
-        /** Liquid Dreams X asks for speed updates while it is open, and stops them when it closes. */
-        @JavascriptInterface
-        public void motionWatch(boolean on) { setMotionWatch(on); }
-
-        /** Vehicle speed in km/h from the last few seconds of GPS, or -1 when there is no fresh reading. */
-        @JavascriptInterface
-        public double speedKmh() {
-            return motionSpeedAt > 0 && System.currentTimeMillis() - motionSpeedAt < 6000 ? motionSpeedMs * 3.6 : -1;
         }
 
         @JavascriptInterface
