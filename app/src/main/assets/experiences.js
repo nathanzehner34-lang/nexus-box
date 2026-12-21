@@ -149,7 +149,7 @@
   function resetAtmosphere(name) {
     // The five Visuals carry their own complete lighting, so no overlay is drawn over them.
     if (isVisual(name)) { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
-    if (name === 'liquiddreams' || name === 'nightdrive') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
+    if (name === 'liquiddreams' || name === 'nightdrive' || name === 'liquidx') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
     atmosphereProfile = ATMOSPHERE_PROFILES[atmosphereFamily(name)]; atmosphereLast = 0;
     ensureAtmosphere();
     var seed = 271 + String(name).split('').reduce(function (n, c) { return (n * 33 + c.charCodeAt(0)) >>> 0; }, 0), count = HIGH_MEMORY_DEVICE ? 88 : 30;
@@ -3765,6 +3765,18 @@ void main(){
     };
   }
 
+  // LIQUID DREAMS X (experimental): a separate engine in liquidx.js with its own canvas, loaded the first
+  // time it is opened. The original Liquid Dreams above is not involved and is left exactly as it was.
+  function liquidX() {
+    function begin() {
+      if (running !== 'liquidx' || !window.LDX || LDX.running()) return;
+      if (!LDX.start({ layer: layer, A: A, pref: N.pref, music: window.NXV })) { text('xpMid', 'Liquid Dreams X needs WebGL graphics'); return; }
+      cv.style.visibility = 'hidden';
+      XP.cleanupCurrent = function () { try { LDX.stop(); } catch (e) {} cv.style.visibility = ''; };
+    }
+    if (window.LDX) return begin();
+    var sc = document.createElement('script'); sc.src = 'liquidx.js'; sc.onload = begin; document.body.appendChild(sc);
+  }
   function isVisual(name) { return !!(window.NXV && NXV.order.indexOf(name) >= 0); }
   var XP = window.XP = {
     redraw: glRedraw,
@@ -3779,7 +3791,7 @@ void main(){
     // Switch between the five visuals without leaving Visuals: the last frame dissolves over the new one.
     switchTo: function (name) { if (!isVisual(name)) return; NXV.snapshot(); XP.open(name); },
     open: function (name, opts) {
-      var known = isVisual(name) || ({ holo: 1, webcams: 1, clockface: 1, lyrics: 1, liquiddreams: 1, nightdrive: 1 })[name];
+      var known = isVisual(name) || ({ holo: 1, webcams: 1, clockface: 1, lyrics: 1, liquiddreams: 1, nightdrive: 1, liquidx: 1 })[name];
       if (!known) return false;
       XP.close(true);
       layer.classList.remove('hidden');
@@ -3796,7 +3808,7 @@ void main(){
       text('xpTop'); text('xpMid'); text('xpBottom');
       $('xpMid').style.color = '#fff'; $('xpMid').style.top = ''; $('xpMid').style.transform = '';
       if (isVisual(name)) { cv.style.visibility = 'hidden'; if (!NXV.start(name, opts)) { cv.style.visibility = ''; text('xpMid', 'This screen needs WebGL graphics for Visuals'); } return true; }
-      ({ holo: holo, webcams: webcams, clockface: clockface, lyrics: lyrics, liquiddreams: liquidDreams, nightdrive: nightDrive })[name]();
+      ({ holo: holo, webcams: webcams, clockface: clockface, lyrics: lyrics, liquiddreams: liquidDreams, nightdrive: nightDrive, liquidx: liquidX })[name]();
       return true;
     },
     close: function (quiet) {

@@ -718,6 +718,7 @@
       case 'party': toggleParty(); break;
       case 'cinema': if (window.NexusCinema) NexusCinema.open(); break;
       case 'holo': case 'liquiddreams': openExperience(name); break;
+      case 'liquidx': openExperience(name); break;   // Liquid Dreams X (experimental)
       case 'env': openEnvironments(); break;
       case 'phones': openPhones(); break;
       case 'clock': openExperience('clockface'); break;

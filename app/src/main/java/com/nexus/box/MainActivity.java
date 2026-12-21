@@ -1692,6 +1692,17 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { return 0; }
         }
 
+        /** How hot the box says it is: 0 none, 1 light, 2 moderate, 3 severe and up (Android 10+; 0 where unknown).
+         *  Liquid Dreams X reads this to ease its graphics load before the system has to throttle. */
+        @JavascriptInterface
+        public int thermalStatus() {
+            try {
+                if (Build.VERSION.SDK_INT < 29) return 0;
+                android.os.PowerManager power = (android.os.PowerManager) MainActivity.this.getSystemService(Context.POWER_SERVICE);
+                return power == null ? 0 : power.getCurrentThermalStatus();
+            } catch (Throwable ignored) { return 0; }
+        }
+
         @JavascriptInterface
         public void speak(String text, String id) {
             if (tts == null) return;
