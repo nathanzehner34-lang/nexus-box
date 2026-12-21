@@ -792,6 +792,82 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     });
     root.setAttribute('data-mode', name);
   }
+  // ---- EXPERIMENTAL LOOKS for Ink Machine and Energy Flow ----
+  // Both keep their own shader exactly as it is. The experimental look builds a second program from the
+  // same source with a few lines added, and gives the scene a memory: each frame also reads the frame
+  // before it, carried along by the scene's own motion, so light leaves a short liquid wake.
+  var fxLook = { flow: 'classic', ink: 'classic' }, fx = { a: null, b: null, w: 0, h: 0, copy: null, failed: false, fresh: true, at: -9, frames: 0 };
+  var INKX_SHADER = (function () {
+    var src = INK_SHADER, ok = true;
+    function add(find, more, before) { if (src.indexOf(find) < 0) { ok = false; return; } src = src.replace(find, before ? more + find : find + more); }
+    add('uniform float snare, hat, hueT, calm;', '\nuniform sampler2D prevT;uniform float fxK;');
+    // rays of light from the core of the tunnel, so the space between the membranes has air in it
+    add(' col+=mix(k5,k2,.35)*core*(.8+energy*.5);', '\n float gray=noise(nd*7.+vec2(t*.13,0.))*(.35+neb);col+=mix(k3,k1,.55)*gray*gray*exp(-r0*2.3)*(.28+beat*.6+bass*.35+energy*.15);');
+    // depth of field: far membranes are soft, near ones crisp
+    src = src.replace('  float inside=1.-smoothstep(-.015,.02,edge);', '  float inside=1.-smoothstep(-.015-z*.02,.02+z*.035,edge);');
+    // a second, finer set of ribs on the near membranes
+    add('  float rib=pow(1.-abs(fract(flow)-.5)*2.,5.+(1.-quality)*2.);', '\n  rib+=pow(1.-abs(fract(flow*3.+.3*sin(a*k))-.5)*2.,9.)*.3*(1.-z);');
+    // the skin shimmers through neighbouring colours along its length, like a film of oil
+    add('  vec3 cRib=mix(cIn,cRim,.55);', '\n  vec3 sheen=.5+.5*cos(6.28318*(flow*.33+a*.16+z*.5+hueT+vec3(0.,.33,.67)));cRib=mix(cRib,cRib*(.6+sheen*.8),.32);');
+    // far membranes sink into the haze of the tunnel
+    add('  lc*=.72+.38*max(0.,cos(a-2.2+hid))+(1.-tilt)*.3*sin(a);', '\n  lc=mix(lc,mix(k3,k1,.5)*dot(lc,vec3(.4)),z*z*.4);');
+    // the memory: the last frame, carried outward and round by the journey itself
+    add(' col+=(hash1(gl_FragCoord.xy+fract(t*11.))-.5)/255.*2.;\n gl_FragColor=vec4(clamp(col,0.,1.),1.);',
+      ' if(fxK>.001){float zk=.009+bass*.006+blast*.02+build*.004,fa=.004+swirl*.008;vec2 fu=rot(fa)*uv*(1.-zk),fo=normalize(uv+1e-4)*.0045;\n  // (two taps along the direction of travel: the wake is a soft glow, not a row of copies)\n  vec3 pv=(texture2D(prevT,((fu+fo)*res.y+.5*res)/res).rgb+texture2D(prevT,((fu-fo)*res.y+.5*res)/res).rgb)*.5;\n  col=max(col,(pv*(.8-calm*.06)-.016)*fxK*.62);}\n', true);
+    return ok ? src : '';
+  })();
+  var FX_FLOW_ADD = ' if(fxK>.001&&flow>=.999){vec2 fq=uv*2.1+vec2(t*.07,-t*.05);float fn0=noise(fq),fe=.09;\n  vec2 fg=vec2(noise(fq+vec2(fe,0.))-fn0,noise(fq+vec2(0.,fe))-fn0)/fe;\n  vec2 fv=vec2(fg.y,-fg.x)*(.007+.012*energy+.012*beat)+uv*(.004*bass+.012*burst);\n  vec3 pv=texture2D(prevT,((uv-fv)*res.y+.5*res)/res).rgb;\n  col=mix(col,max(col,pv*.955-.01),fxK*.76);}\n';
+  function fxTarget(gw, gh) {
+    var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    var fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer');
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    return { tex: tex, fb: fb };
+  }
+  function fxFree() {
+    if (gl) { try { [fx.a, fx.b].forEach(function (t) { if (t) { gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex); } }); if (fx.copy) gl.deleteProgram(fx.copy.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); } catch (e) {} }
+    fx.a = fx.b = fx.copy = null; fx.w = fx.h = 0; fx.fresh = true;
+  }
+  // Start a frame that remembers: the scene program is already bound and has a `prevT` sampler.
+  function fxBegin() {
+    if (fx.failed || !glU.prevT) return false;
+    var gw = glCanvas.width, gh = glCanvas.height;
+    gl.activeTexture(gl.TEXTURE1);   // (unit 0 belongs to the scene's own textures)
+    try {
+      if (!fx.a || fx.w !== gw || fx.h !== gh) { var keep = fx.copy; fx.copy = null; fxFree(); fx.copy = keep; fx.a = fxTarget(gw, gh); fx.b = fxTarget(gw, gh); fx.w = gw; fx.h = gh; fx.fresh = true; }
+      if (!fx.copy) {
+        var vs = glCompile(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'), fs = glCompile(gl.FRAGMENT_SHADER, 'precision mediump float;uniform sampler2D src;uniform vec2 res;void main(){gl_FragColor=texture2D(src,gl_FragCoord.xy/res);}');
+        var pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.bindAttribLocation(pr, 0, 'p'); gl.linkProgram(pr); gl.deleteShader(vs); gl.deleteShader(fs);
+        if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('copy');
+        fx.copy = { p: pr, src: gl.getUniformLocation(pr, 'src'), res: gl.getUniformLocation(pr, 'res') };
+        gl.useProgram(glProg);
+      }
+    } catch (e) { fx.failed = true; fxFree(); gl.activeTexture(gl.TEXTURE0); try { console.warn('Party liquid memory unavailable: ' + e.message); } catch (err) {} return false; }
+    if (glFrames - fx.at > 3) fx.fresh = true;     // coming back after a pause: start from a clean memory
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fx.a.fb);
+    gl.bindTexture(gl.TEXTURE_2D, fx.b.tex); gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(glU.prevT, 1); gl.uniform1f(glU.fxK, fx.fresh ? 0 : 1);
+    fx.fresh = false; fx.at = glFrames;
+    return true;
+  }
+  function fxEnd() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(fx.copy.p); gl.bindBuffer(gl.ARRAY_BUFFER, glBuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fx.a.tex); gl.uniform1i(fx.copy.src, 0); gl.uniform2f(fx.copy.res, glCanvas.width, glCanvas.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    var t = fx.a; fx.a = fx.b; fx.b = t; fx.frames++;
+    glProg = null;   // the next glUse binds its program and attribute again
+  }
+  function setLook(which, name) {
+    if (which === 'orb') return setOrbLook(name === 'lumen' || name === 'x' ? 'lumen' : 'classic');
+    if (which !== 'flow' && which !== 'ink') return;
+    fxLook[which] = name === 'x' ? 'x' : 'classic'; fx.fresh = true;
+    try { localStorage.setItem('nexus.party.look.' + which, fxLook[which]); } catch (e) {}
+  }
   function glCompile(type, src) {
     var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
     if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { var log = gl.getShaderInfoLog(sh); gl.deleteShader(sh); throw new Error(log || 'shader'); }
@@ -808,29 +884,37 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
       src = src.replace(BG_LINE, 'vec3 background(float id,vec2 p,float t){' + (a === b ? '' : 'if(abs(id-' + a + '.)<.5)return ' + BG_FNS[a] + '(p,t);') + 'return ' + BG_FNS[b] + '(p,t);}');
     }
     var touch = touchN > 0 ? '#define FT_N ' + touchN + '\n' : '#define NO_TOUCH\n';
+    if (variant === 'flowx') {
+      // Energy Flow with a memory: the same shader, plus the previous frame carried along a slow current
+      var tail = ' col*=.72+.28*(1.-smoothstep(.25,1.3,length(uv*vec2(.85,1.))));';
+      if (src.indexOf(tail) < 0) throw new Error('flowx');
+      if (src.indexOf('float hash1(') < 0) throw new Error('flowx');
+      src = src.replace(tail, FX_FLOW_ADD + tail).replace('float hash1(', 'uniform sampler2D prevT;uniform float fxK;\nfloat hash1(');
+      return '#define NO_ORB\n' + touch + src;
+    }
     return (variant === 'orb' ? '#define NO_FLOW\n#define NO_TOUCH\n' : (variant === 'flow' ? '#define NO_ORB\n' : '') + touch) + src;
   }
   function bgKey(variant) {
-    if (variant === 'flow' || variant === 'ink') return variant;
+    if (variant === 'flow' || variant === 'ink' || variant === 'flowx' || variant === 'inkx') return variant;
     return variant + '@' + (bgFrom === bgTo ? bgTo : Math.min(bgFrom, bgTo) + ',' + Math.max(bgFrom, bgTo));
   }
   function glBuild(variant) {
     if (!gl || glProgs[variant] !== undefined) return glProgs[variant] || null;
     try {
-      var vs = glCompile(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'), fs = glCompile(gl.FRAGMENT_SHADER, variant === 'ink' ? INK_SHADER : partySource(variant));
+      var vs = glCompile(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'), fs = glCompile(gl.FRAGMENT_SHADER, variant === 'ink' ? INK_SHADER : variant === 'inkx' ? (INKX_SHADER || 'x') : partySource(variant));
       var prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
       gl.deleteShader(vs); gl.deleteShader(fs);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'link');
       var u = {};
-      (variant === 'ink' ? INK_UNIFORMS : GL_UNIFORMS).forEach(function (n) { u[n] = gl.getUniformLocation(prog, n); });
+      (variant === 'ink' || variant === 'inkx' ? INK_UNIFORMS : GL_UNIFORMS).concat(['prevT', 'fxK']).forEach(function (n) { u[n] = gl.getUniformLocation(prog, n); });
       glProgs[variant] = prog; glUs[variant] = u;
     } catch (e) {
       glProgs[variant] = null;
       try { console.warn('Party GL ' + variant + ' build: ' + e.message); } catch (err) {}
       // A GPU that cannot fit the touch layer still gets the full Energy Flow, with less or no touch.
-      if (variant !== 'ink' && variant.indexOf('orb') !== 0 && touchN > 0) {
+      if (variant !== 'ink' && variant !== 'inkx' && variant.indexOf('orb') !== 0 && touchN > 0) {
         touchN = touchN > 6 ? 6 : 0;
-        for (var k in glProgs) if (k !== 'ink' && k.indexOf('orb') !== 0) { if (glProgs[k]) gl.deleteProgram(glProgs[k]); delete glProgs[k]; }
+        for (var k in glProgs) if (k !== 'ink' && k !== 'inkx' && k.indexOf('orb') !== 0) { if (glProgs[k]) gl.deleteProgram(glProgs[k]); delete glProgs[k]; }
         return glBuild(variant);
       }
     }
@@ -839,7 +923,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
   function glUse(variant) {
     var key = bgKey(variant), prog = glBuild(key);
     if (!prog && key !== variant) { key = variant; prog = glBuild(key); }
-    if (!prog && variant === 'ink') return false;
+    if (!prog && (variant === 'ink' || variant === 'inkx')) return false;
     if (!prog && variant !== 'both') { variant = key = 'both'; prog = glBuild(key); }
     if (!prog) return false;
     if (prog !== glProg) {
@@ -890,6 +974,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
         if (glBuf) gl.deleteBuffer(glBuf);
         if (palTex) gl.deleteTexture(palTex);
       } catch (e) {}
+      fxFree();
     }
     gl = null; glProg = null; glBuf = null; palTex = null; palDirty = true; glU = {}; glProgs = {}; glUs = {}; glVariant = ''; glOk = false;
     if (glCanvas && !glFailed) { glCanvas.width = 1; glCanvas.height = 1; }
@@ -1075,11 +1160,13 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     if (!palEase || palEase.length !== presetRgb.length) palEase = presetRgb.map(function (c) { return c.slice(); });
     else for (var pe = 0; pe < palEase.length; pe++) for (var pc = 0; pc < 3; pc++) palEase[pe][pc] += (presetRgb[pe][pc] - palEase[pe][pc]) * Math.min(1, s * 2.4);
     var pal = palEase, U = Math.min(w, h), t = now * .001, cx = w * .5 + Math.sin(t * .13) * w * .035, cy = h * .51 + Math.cos(t * .11) * h * .025;
-    if (!glUse(flowMix <= .001 ? 'orb' : flowMix >= .999 ? 'flow' : 'both')) return false;
+    var flowX = flowMix >= .999 && fxLook.flow === 'x' && !fx.failed && glProgs.flowx !== null;
+    if (!glUse(flowMix <= .001 ? 'orb' : flowMix >= .999 ? (flowX ? 'flowx' : 'flow') : 'both')) return false;
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
     gl.uniform2f(glU.res, glCanvas.width, glCanvas.height);
     gl.uniform2f(glU.orbC, (cx - w * .5) / h, -(cy - h * .5) / h);
-    gl.uniform1f(glU.orbR, U / h * (.105 + eNorm * .012));
+    // (the Lumen look draws its own hero sphere on the orb layer, so the backdrop leaves its one out)
+    gl.uniform1f(glU.orbR, orbLook === 'lumen' && LUM.ok ? 1e-4 : U / h * (.105 + eNorm * .012));
     gl.uniform1f(glU.T, sceneT); gl.uniform1f(glU.zph, flowPhase);
     // the Energy Field reads the adaptive levels, the Orb Experience the meter's own scale
     var fk = flowMix * flowMix * (3 - 2 * flowMix);
@@ -1115,7 +1202,9 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
       gl.uniform4f(glU.fy, kickAge, kickPow, flowTilt, flowCalm);
       gl.uniform4f(glU.fz, flowTwist, ribPhase, 0, 0);
     }
+    var mem = glVariant === 'flowx' && fxBegin();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (mem) fxEnd();
     glFrames++;
     // Adaptive resolution: lower the GL render scale when frames run long, recover when there is headroom.
     if (dt > frameInterval * 1.6) { glSlowFrames++; glFastFrames = 0; } else { glFastFrames++; glSlowFrames = Math.max(0, glSlowFrames - 1); }
@@ -1200,7 +1289,8 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     inkPrism += (pal.prism - inkPrism) * k;
   }
   function inkDraw(dt, s, eNorm, bN, mN, hN, beatN) {
-    if (!glUse('ink')) { inkUnavailable(); return false; }
+    var inkX = fxLook.ink === 'x' && !fx.failed && INKX_SHADER && glProgs.inkx !== null;
+    if (!(inkX && glUse('inkx')) && !glUse('ink')) { inkUnavailable(); return false; }
     var u = glU, fade = clamp(inkMix * 2 - 1, 0, 1);
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
     gl.uniform2f(u.res, glCanvas.width, glCanvas.height);
@@ -1218,7 +1308,9 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     gl.uniform4fv(u.bursts, B); gl.uniform4fv(u.drags, D); gl.uniform4fv(u.inj, J);
     gl.uniform4f(u.twist, inkTwist.x, inkTwist.y, inkTwist.str, inkTwist.wind);
     gl.uniform4f(u.splash, inkSplash.x, inkSplash.y, inkSplash.dx, inkSplash.dy); gl.uniform1f(u.splashAge, inkSplash.age);
+    var mem = glVariant === 'inkx' && fxBegin();
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (mem) fxEnd();
     glFrames++; inkFrames++;
     if (dt > frameInterval * 1.6) { glSlowFrames++; glFastFrames = 0; } else { glFastFrames++; glSlowFrames = Math.max(0, glSlowFrames - 1); }
     if (glSlowFrames > 40 && glScale > .26) { glScale = Math.max(.26, glScale * .85); glSlowFrames = 0; }
@@ -2148,6 +2240,553 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     }
     ctx.restore(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   }
+  // ======== ORB EXPERIENCE · LUMEN LOOK (experimental) ========
+  // A second way of drawing the same Orb Universe. The simulation above (formations, modes, touch, music,
+  // merging) is shared and unchanged; only the picture differs. Everything is drawn on the orb layer's
+  // WebGL context and the 2D canvas stays empty (it only receives touches), which also takes the 2D
+  // strokes off the CPU. Classic remains exactly as it was and is the fallback when this cannot start.
+  //   hero      a crystal sphere holding a slowly turning plasma nebula: deep layer seen through the glass,
+  //             flowing surface, veins that light with the beat, corona streamers, softbox reflections
+  //   orbs      liquid-glass pearls: glowing heart, caustic on the far side from the light, thin-film rim,
+  //             a reflection of the hero, colour picked up from their neighbour, depth of field
+  //   fusion    two orbs that come close reach for each other and join with a liquid neck
+  //   ribbons   each moving orb draws a tapering silk ribbon of its two colours
+  //   lattice   fine beams between orbs (per mode) with beads of light that run on the kick; lightning in Chaos
+  //   shock     every kick sends a prismatic ring out from the hero; taps, charges and splits ring too
+  //   dust      a field of motes with depth, pushed by the shock rings and glinting on the hi-hats
+  var orbLook = 'classic';
+  var LUM = { ok: false, failed: false, gl: null, progs: {}, bufs: {}, noise: null, scaleK: 1, slow: 0, fast: 0, frames: 0, pal: [], hist: [], histAt: 0,
+    dust: [], shocks: [], lastKick: -1e4, order: [], heroHue: 0, lost: 0, drawMs: 0 };
+  var LUM_HIST = 26;
+  var LUM_PREC = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+  var LUM_ORB_VS = `attribute vec2 aC;attribute vec4 aP,aA,aB,aL,aX,aN;attribute vec3 aM;
+uniform vec2 res;
+varying vec2 vQ;varying vec4 vA,vB,vL,vX,vN;varying vec3 vM;varying float vZ,vAa;
+void main(){
+ vQ=aC*2.7;vA=aA;vB=aB;vL=aL;vX=aX;vN=aN;vM=aM;vZ=aP.w;vAa=1.4/max(aP.z,1.);
+ vec2 p=aP.xy+aC*aP.z*2.7;
+ gl_Position=vec4(p.x/res.x*2.-1.,1.-p.y/res.y*2.,0.,1.);
+}`;
+  var LUM_ORB_FS = LUM_PREC + `uniform float uChroma,uHat,uGlow;uniform vec3 uHero;
+varying vec2 vQ;varying vec4 vA,vB,vL,vX,vN;varying vec3 vM;varying float vZ,vAa;
+float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+void main(){
+ vec2 q=vQ;float ph=vX.x,wob=vX.y,irid=vX.z,heroK=vX.w;
+ float rq=length(q),ang=atan(q.y,q.x);vec2 dir=q/max(rq,1e-3);
+ // the outline: a trembling drop when fused, and a liquid neck toward a near neighbour
+ float d=rq*(1.-wob*(.07*sin(ang*3.+ph*2.3)+.04*sin(ang*5.-ph*3.1)))-1.;
+ float fuse=vN.w,mine=1.,neck=0.;
+ if(fuse>.004){
+  float d2=length(q-vN.xy)-vN.z,k=.2+.75*fuse,ds=smin(d,d2,k);
+  neck=clamp((min(d,d2)-ds)*5.,0.,1.);
+  // each orb draws its own half of the neck; the two halves cross-fade in the middle
+  mine=smoothstep(-.3,.3,d2-d);d=ds;
+ }
+ float r=1.+d,z=vZ,blur=vAa+.012+(1.-z)*(1.-z)*.22;
+ float inside=(1.-smoothstep(1.-blur,1.+blur*.35,r))*mine;
+ vec3 cA=vA.rgb,cB=vB.rgb;float flare=vA.a,fade=vB.a;
+ float ou=max(d,0.);
+ // the orb's own light in the air round it
+ vec3 col=mix(cA,cB,.35)*(exp(-ou*5.)*.34+exp(-ou*1.7)*.12)*uGlow*(.5+flare*.9)*(1.-smoothstep(.9,1.6,ou))*(.4+.6*z)*(1.-inside)*mine;
+ float a=0.;
+ if(r<1.07){
+  float r2=min(r*r,1.),zn=sqrt(1.-r2);vec3 n=vec3(dir*sqrt(r2),zn);
+  vec2 L=vL.xy;float side=dot(dir,L);
+  // inside the glass: two colours swirling slowly at two depths, and a heart of light
+  float c=cos(ph),s=sin(ph);
+  vec2 p=mat2(c,-s,s,c)*q*(1.+.6*(1.-zn));
+  float fl=.5+.25*(sin(p.x*2.1+sin(p.y*1.8+ph*1.1)*1.5+ph*.7)+sin(p.y*1.9-sin(p.x*1.6-ph*.9)*1.4-ph*.5));
+  vec2 p2=mat2(c,s,-s,c)*q*(1.25+.8*(1.-zn));
+  float f1=sin(p.x*2.4+sin(p.y*2.+ph*1.3)*1.9+ph),f2=sin(p2.y*2.2+sin(p2.x*1.7-ph)*1.6-ph*.6);
+  float vein=(exp(-f1*f1*60.)+exp(-f2*f2*80.)*.55)*smoothstep(1.,.3,r)*(.12+flare*.9);
+  vec3 inner=mix(cA,cB,fl);
+  vec2 cq=q-L*.16;float core=exp(-dot(cq,cq)*3.6)*(.34+flare*1.5);
+  // a dark, tinted body lit from the key light: this is what gives the sphere its weight
+  vec3 body=inner*(.12+.36*fl)*(.3+.7*zn)*(.75+.35*side)+mix(cA,cB,.4)*core*.7+mix(cB,cA,fl)*vein*.6;
+  // caustic: the light that enters the glass gathers on the far side
+  float caus=pow(max(-side,0.),2.2)*smoothstep(.3,.82,r)*smoothstep(1.,.86,r);
+  body+=mix(cA,cB,.25)*1.15*caus*(.42+vL.z*.85+flare*.5);
+  // the glass edge: a thin film whose colour slides with the angle (split per channel in Chaos)
+  vec3 rk=r*(1.+vec3(-1.,0.,1.)*uChroma);
+  vec3 fr3=pow(1.-sqrt(max(vec3(0.),1.-rk*rk)),vec3(2.5));
+  float fres=fr3.g,film=.5+.5*cos(fres*6.5*irid+ph*.5);
+  vec3 filmC=mix(cB,cA,film)*(1.+.35*irid*sin(fres*10.+ph));
+  body+=filmC*fr3*(.36+vL.z*1.1*smoothstep(-.35,1.,side));
+  // the hero's glow reflected in the side that faces it, and the neighbour's colour in the side that faces it
+  body+=uHero*pow(max(dot(n,normalize(vec3(L*.9,.42))),0.),9.)*heroK*.5;
+  if(fuse>.004){vec2 nd=vN.xy/max(length(vN.xy),1e-3);body+=vM*pow(max(dot(dir,nd),0.),2.)*(.12+.5*r2)*fuse;body=mix(body,body*.6+mix(cA,vM,.5)*.5,neck*.7);}
+  // highlights: the studio light from the upper left (a crisp window), and a soft sheen toward the key light
+  float nh=max(dot(n,normalize(vec3(-.48,-.6,.64))),0.);
+  vec3 hv=normalize(normalize(vec3(L*.8,.62))+vec3(0.,0.,1.));float nh2=max(dot(n,hv),0.);
+  body+=mix(vec3(1.),cA,.45)*(smoothstep(.962,.988,nh)*.5+pow(nh,10.)*.07+pow(nh2,24.)*.1)*vL.w;
+  // hi-hats: glints that run round the rim
+  body+=mix(cA,vec3(1.),.4)*uHat*pow(max(0.,sin(ang*7.+ph*4.)),28.)*fres*1.1;
+  a=(.6+.36*fres)*inside;
+  float lu=dot(body,vec3(.3,.59,.11));body=max(mix(vec3(lu),body,1.22),0.);
+  col+=body*inside;
+ }
+ // a soft knee that never reaches full scale: the brightest light keeps its colour instead of going white
+ float m=max(col.r,max(col.g,col.b));if(m>.78)col*=(.78+.18*(1.-exp(-(m-.78)*4.)))/m;
+ gl_FragColor=vec4(col,a)*fade;
+}`;
+  var LUM_HERO_VS = `attribute vec2 aC;uniform vec2 res,uC;uniform float uR;varying vec2 vQ;
+void main(){vQ=aC*3.3;vec2 p=uC+aC*uR*3.3;gl_Position=vec4(p.x/res.x*2.-1.,1.-p.y/res.y*2.,0.,1.);}`;
+  var LUM_HERO_FS = LUM_PREC + `uniform sampler2D nz;uniform float uT,uPh,uKick,uFade;uniform vec4 uM1,uM2;uniform vec3 c1,c2,c3,c4;uniform vec2 uF[6];
+varying vec2 vQ;
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture2D(nz,(i+f+.5)/64.).r;}
+float fbm2(vec2 p){return vn(p)*.62+vn(p*2.07+7.3)*.38;}
+void main(){
+ float bass=uM1.x,mid=uM1.y,high=uM1.z,beat=uM1.w,energy=uM2.x,snare=uM2.y,hat=uM2.z;
+ vec2 q=vQ;float R1=1.+bass*.06+beat*.045;
+ float r=length(q)/R1;vec2 dir=q/max(length(q),1e-3);float ou=max(r-1.,0.),ang=atan(q.y,q.x);
+ // the air round the globe: a soft glow, fine rays that flicker with the highs and flare on the beat
+ vec3 glowC=mix(mix(c1,c3,.45+.25*sin(uT*.3)),c4,snare*.4);
+ vec3 col=glowC*(exp(-ou*6.)*.4+exp(-ou*1.9)*.17+exp(-ou*.7)*.035)*(.6+energy*.45+beat*.45);
+ float ray=vn(dir*7.+vec2(uT*.21,-uT*.13))*vn(dir*17.-vec2(uT*.3,uT*.17));
+ col+=mix(c1,c2,.15)*ray*ray*exp(-ou*(4.2-beat*1.6))*smoothstep(0.,.05,ou)*(.5+high*1.2+beat*1.6);
+ // a faint prismatic ring where the globe bends the light behind it
+ float lr=(r-1.4-bass*.05)*24.;vec3 lens=vec3(exp(-(lr-.6)*(lr-.6)),exp(-lr*lr),exp(-(lr+.6)*(lr+.6)));
+ col+=lens*mix(c1,c3,.5)*.022*(.5+energy+beat);
+ float a=0.;
+ if(r<1.03){
+  float rc=min(r,1.),z=sqrt(1.-rc*rc);vec3 n=vec3(dir*rc,z);
+  // haze inside the glass: slow clouds at two depths (the deeper one larger toward the centre: parallax)
+  vec2 dq=q/R1*(.8/(.42+z));float deep=fbm2(dq*1.6+vec2(-uPh*.35,uT*.025)+11.);
+  float cl=fbm2(q/R1*2.3+vec2(uT*.03,-uPh*.2)+deep*1.6);
+  vec3 body=mix(c3*.12,c1*.17,deep)+mix(c4,c3,cl)*smoothstep(.42,.86,cl)*(.24+energy*.2+bass*.12);
+  // filaments of plasma from the heart to the glass; each wanders, and where it meets the glass it glows
+  vec3 fc=vec3(0.);
+  for(int k=0;k<6;k++){
+   float fk=float(k);vec2 F=uF[k];
+   float wob=(vn(vec2(r*2.6-uT*(1.2+fk*.19),fk*7.3))-.5)*1.5+(vn(vec2(r*6.5-uT*2.7,fk*3.1+5.))-.5)*.38;
+   float da=mod(ang-F.x-wob*r*.85+3.14159,6.28318)-3.14159,d=abs(da)*r;
+   float wd=.017+.006*F.y+bass*.006+beat*.007;
+   float line=(exp(-d*d/(wd*wd))*1.7+wd/(d+wd*3.)*.2)*smoothstep(.03,.13,r)*(1.-smoothstep(.87,.98,r));
+   float tr=(r-.925)*15.,tip=exp(-tr*tr)*exp(-d*d*150.);
+   fc+=mix(c4,mix(c1,c2,.25),smoothstep(.05,.75,r))*(line*.5+tip*1.7)*F.y;
+  }
+  body+=fc*(.7+beat*.9+snare*.55+energy*.3);
+  // the heart: a small bright electrode in a soft halo
+  body+=mix(c4,c2,.3)*exp(-r*r*46.)*(1.1+bass*.9+beat*.5)+mix(c4,c3,.4)*exp(-r*r*7.5)*(.26+bass*.4+energy*.15);
+  // the kick: a wave of light crosses the globe from the centre outward
+  float kw=(r-uKick*2.4)/.09;body+=mix(c2,c1,.4)*exp(-kw*kw)*exp(-uKick*3.2)*.5;
+  // inner shadow toward the edge gives the sphere its volume
+  body*=.62+.38*smoothstep(1.,.45,r);
+  // the glass shell: thin-film rim, softbox reflections, a rim light in the accent colour
+  float fres=pow(1.-z,2.5);
+  vec3 film=.5+.5*cos(6.2832*(fres*1.25+uT*.03+vec3(0.,.33,.67)));
+  body+=mix(mix(c1,c3,.5+.5*dir.y),film,.3)*fres*(.75+energy*.4+beat*.3);
+  float nh=max(dot(n,normalize(vec3(-.5,-.62,.6))),0.);
+  float win=smoothstep(.955,.985,nh)*(.72+.28*smoothstep(-.02,.02,sin((q.x+q.y)*9.)));
+  body+=mix(vec3(1.),c1,.5)*(win*.3+pow(nh,36.)*.22);
+  body+=c4*pow(max(dot(n,normalize(vec3(.62,.55,.3))),0.),4.)*fres*.6;
+  body+=mix(c1,vec3(1.),.4)*hat*pow(max(0.,sin(ang*9.+uT*3.)),26.)*fres;
+  float inside=1.-smoothstep(.985,1.012,r);
+  col=col*(1.-inside)+body*inside;a=.92*inside;
+ }
+ float m=max(col.r,max(col.g,col.b));if(m>.8)col*=(.8+.17*(1.-exp(-(m-.8)*4.)))/m;
+ gl_FragColor=vec4(col,a)*uFade;
+}`;
+  // ribbons, beams and lightning: strips with (along, across) coordinates
+  var LUM_LINE_VS = `attribute vec2 aPos,aUV;attribute vec3 aCol;attribute vec4 aK;uniform vec2 res;
+varying vec2 vUV;varying vec3 vCol;varying vec4 vK;
+void main(){vUV=aUV;vCol=aCol;vK=aK;gl_Position=vec4(aPos.x/res.x*2.-1.,1.-aPos.y/res.y*2.,0.,1.);}`;
+  var LUM_LINE_FS = LUM_PREC + `uniform float uT;varying vec2 vUV;varying vec3 vCol;varying vec4 vK;
+void main(){
+ float u=vUV.x,v=vUV.y,al=vK.x,ty=vK.y,seed=vK.z,pulse=vK.w,i=0.;
+ if(ty<.5){float e=1.-v*v;i=e*sqrt(e)*(1.-u)*(1.-u)*(.82+.18*sin(u*16.-uT*5.+seed))+pow(max(1.-abs(v),0.),6.)*(1.-u)*(1.-u)*(1.-u)*.6;}
+ else{
+  float dv=v;
+  if(ty>1.5)dv=v-(sin(u*23.+seed*7.+uT*31.)*.5+sin(u*61.+seed*13.-uT*47.)*.3)*.6*sin(u*3.14159);
+  i=(exp(-dv*dv*(ty>1.5?60.:13.))+exp(-dv*dv*3.)*.16)*smoothstep(0.,.1,u)*smoothstep(1.,.9,u);
+  if(pulse>=0.){float pd=(u-pulse)/.06;i*=1.+4.*exp(-pd*pd);}
+ }
+ gl_FragColor=vec4(vCol*i*al,0.);
+}`;
+  var LUM_RING_VS = `attribute vec2 aC;attribute vec4 aP,aCol;attribute vec2 aW;uniform vec2 res;
+varying vec2 vQ;varying vec4 vCol;varying vec3 vW;
+void main(){vQ=aC*aP.z;vCol=aCol;vW=vec3(aP.w,aW);vec2 p=aP.xy+aC*aP.z;gl_Position=vec4(p.x/res.x*2.-1.,1.-p.y/res.y*2.,0.,1.);}`;
+  var LUM_RING_FS = LUM_PREC + `varying vec2 vQ;varying vec4 vCol;varying vec3 vW;
+void main(){
+ float d=length(vQ),R0=vW.x,wd=vW.y,ch=vW.z;
+ vec3 x=(vec3(d)-R0-vec3(-1.,0.,1.)*ch)/wd;
+ vec3 ring=exp(-x*x);
+ // prism: the three colours of the ring travel at slightly different radii
+ vec3 c=mix(vCol.rgb,vec3(1.),.25)*ring+vCol.rgb*exp(-x.g*x.g*.12)*.12*step(d,R0);
+ gl_FragColor=vec4(c*vCol.a,0.);
+}`;
+  var LUM_PT_VS = `attribute vec3 aP;attribute vec4 aCol;uniform vec2 res;varying vec4 vCol;varying float vBig;
+void main(){vCol=aCol;vBig=step(13.,aP.z);gl_Position=vec4(aP.x/res.x*2.-1.,1.-aP.y/res.y*2.,0.,1.);gl_PointSize=aP.z;}`;
+  var LUM_PT_FS = LUM_PREC + `varying vec4 vCol;varying float vBig;
+void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,d)+exp(-abs(p.x*p.y)*900.)*smoothstep(.5,.0,d)*.8;
+ if(vBig>.5)i=(1.-smoothstep(.4,.48,d))*(.55+.45*smoothstep(.25,.44,d));
+ gl_FragColor=vec4(vCol.rgb*vCol.a*i,0.);}`;
+
+  function lumProg(name, vs, fs, attrs, unis) {
+    var g = LUM.gl, mk = function (type, src) { var sh = g.createShader(type); g.shaderSource(sh, src); g.compileShader(sh); if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) throw new Error(name + ': ' + g.getShaderInfoLog(sh)); return sh; };
+    var p = g.createProgram(), v = mk(g.VERTEX_SHADER, vs), f = mk(g.FRAGMENT_SHADER, fs);
+    g.attachShader(p, v); g.attachShader(p, f);
+    for (var i = 0; i < attrs.length; i++) g.bindAttribLocation(p, i, attrs[i][0]);
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(name + ': ' + g.getProgramInfoLog(p));
+    var stride = 0, u = {}; attrs.forEach(function (a) { stride += a[1]; });
+    unis.forEach(function (n) { u[n] = g.getUniformLocation(p, n); });
+    LUM.progs[name] = { p: p, v: v, f: f, attrs: attrs, stride: stride, u: u };
+  }
+  // bind a program and its buffer; attribute slots 0..n-1 are re-pointed every time (the context is shared)
+  function lumUse(name, buf) {
+    var g = LUM.gl, P = LUM.progs[name], off = 0;
+    g.useProgram(P.p); g.bindBuffer(g.ARRAY_BUFFER, buf);
+    for (var i = 0; i < 8; i++) {
+      if (i < P.attrs.length) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, P.attrs[i][1], g.FLOAT, false, P.stride * 4, off * 4); off += P.attrs[i][1]; }
+      else g.disableVertexAttribArray(i);
+    }
+    return P;
+  }
+  function lumInit() {
+    if (LUM.ok || LUM.failed) return LUM.ok;
+    try {
+      if (!orbCanvas) orbCanvas = document.getElementById('partyOrbs');
+      if (!orbCanvas) throw new Error('no orb layer');
+      oglDestroy(); oglFailed = false;   // the classic orb program gives the shared context back
+      var g = orbCanvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false }) ||
+        orbCanvas.getContext('experimental-webgl', { alpha: true, premultipliedAlpha: true });
+      if (!g) throw new Error('no webgl');
+      LUM.gl = g;
+      lumProg('orb', LUM_ORB_VS, LUM_ORB_FS, [['aC', 2], ['aP', 4], ['aA', 4], ['aB', 4], ['aL', 4], ['aX', 4], ['aN', 4], ['aM', 3]], ['res', 'uChroma', 'uHat', 'uGlow', 'uHero']);
+      lumProg('hero', LUM_HERO_VS, LUM_HERO_FS, [['aC', 2]], ['res', 'uC', 'uR', 'nz', 'uT', 'uPh', 'uKick', 'uFade', 'uM1', 'uM2', 'c1', 'c2', 'c3', 'c4', 'uF[0]']);
+      lumProg('line', LUM_LINE_VS, LUM_LINE_FS, [['aPos', 2], ['aUV', 2], ['aCol', 3], ['aK', 4]], ['res', 'uT']);
+      lumProg('ring', LUM_RING_VS, LUM_RING_FS, [['aC', 2], ['aP', 4], ['aCol', 4], ['aW', 2]], ['res']);
+      lumProg('pt', LUM_PT_VS, LUM_PT_FS, [['aP', 3], ['aCol', 4]], ['res']);
+      var mkBuf = function (floats) { var b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, floats * 4, g.DYNAMIC_DRAW); return b; };
+      LUM.data = { orb: new Float32Array(22 * 6 * 29), line: new Float32Array(5200 * 11), ring: new Float32Array(40 * 6 * 12), pt: new Float32Array(420 * 7) };
+      LUM.bufs = { orb: mkBuf(LUM.data.orb.length), line: mkBuf(LUM.data.line.length), ring: mkBuf(LUM.data.ring.length), pt: mkBuf(LUM.data.pt.length), quad: g.createBuffer() };
+      g.bindBuffer(g.ARRAY_BUFFER, LUM.bufs.quad); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), g.STATIC_DRAW);
+      // a small tile of noise for the hero's nebula (fixed seed, so every start looks the same)
+      var px = new Uint8Array(64 * 64 * 4), sd = 1234567;
+      for (var i = 0; i < px.length; i++) { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; px[i] = sd >>> 24; }
+      LUM.noise = g.createTexture(); g.bindTexture(g.TEXTURE_2D, LUM.noise);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 64, 64, 0, g.RGBA, g.UNSIGNED_BYTE, px);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.REPEAT);
+      g.disable(g.DEPTH_TEST); g.enable(g.BLEND); g.clearColor(0, 0, 0, 0);
+      LUM.dust = [];
+      for (var d = 0; d < (highMemory ? 150 : 84); d++) LUM.dust.push({ x: rand(0, w), y: rand(0, h), z: rand(.08, 1), vx: 0, vy: 0, tw: rand(0, 6.28), col: d % 5 });
+      LUM.shocks = []; LUM.hist = []; LUM.frames = 0; LUM.scaleK = 1; LUM.slow = LUM.fast = 0;
+      LUM.ok = true;
+    } catch (e) {
+      LUM.failed = true; lumDestroy();
+      try { console.warn('Lumen orb look unavailable: ' + e.message); } catch (err) {}
+    }
+    return LUM.ok;
+  }
+  function lumDestroy() {
+    var g = LUM.gl;
+    if (g) { try {
+      Object.keys(LUM.progs).forEach(function (k) { var P = LUM.progs[k]; g.deleteShader(P.v); g.deleteShader(P.f); g.deleteProgram(P.p); });
+      Object.keys(LUM.bufs).forEach(function (k) { g.deleteBuffer(LUM.bufs[k]); });
+      if (LUM.noise) g.deleteTexture(LUM.noise);
+      for (var i = 0; i < 8; i++) g.disableVertexAttribArray(i);
+      g.clear(g.COLOR_BUFFER_BIT);
+    } catch (e) {} }
+    LUM.gl = null; LUM.progs = {}; LUM.bufs = {}; LUM.noise = null; LUM.ok = false; LUM.data = null; LUM.hist = []; LUM.dust = []; LUM.shocks = [];
+    if (orbCanvas && orbLook === 'lumen') { orbCanvas.width = 1; orbCanvas.height = 1; orbCanvas.style.display = 'none'; }
+    oglShown = false;
+  }
+  function lumPalette(s) {
+    if (!orbPal.length) orbPalette();
+    if (LUM.pal.length !== orbPal.length) { LUM.pal = orbPal.map(function (c) { return c.slice(); }); return; }
+    var k = Math.min(1, s * 2.4);
+    for (var i = 0; i < orbPal.length; i++) for (var c = 0; c < 3; c++) LUM.pal[i][c] += (orbPal[i][c] - LUM.pal[i][c]) * k;
+  }
+  function lumPalAt(x, out) {
+    var P = LUM.pal, n = P.length, f = ((x % n) + n) % n, i = Math.floor(f), k = f - i, a = P[i], b = P[(i + 1) % n];
+    k = k * k * (3 - 2 * k);
+    out[0] = a[0] + (b[0] - a[0]) * k; out[1] = a[1] + (b[1] - a[1]) * k; out[2] = a[2] + (b[2] - a[2]) * k;
+    return out;
+  }
+  var lA = [0, 0, 0], lB = [0, 0, 0], lC = [0, 0, 0], lumLine = { n: 0 }, LUM_FUSE = { pulse: .3, wave: .4, vortex: .65, chaos: .85, ripple: 1 }, LUM_RIBBON = { pulse: .5, wave: .3, vortex: 1, chaos: .9, ripple: .75 };
+  function lumVert(x, y, u, v, c, al, ty, seed, pulse) {
+    var d = LUM.data.line, p = lumLine.n * 11; if (p + 11 > d.length) return;
+    d[p] = x; d[p + 1] = y; d[p + 2] = u; d[p + 3] = v; d[p + 4] = c[0]; d[p + 5] = c[1]; d[p + 6] = c[2]; d[p + 7] = al; d[p + 8] = ty; d[p + 9] = seed; d[p + 10] = pulse;
+    lumLine.n++;
+  }
+  // a straight beam from A to B (canvas pixels), `wd` half-width
+  function lumBeam(ax, ay, bx, by, wd, c, al, ty, seed, pulse) {
+    var dx = bx - ax, dy = by - ay, L = Math.sqrt(dx * dx + dy * dy); if (L < 2 || al < .004) return;
+    var nx = -dy / L * wd, ny = dx / L * wd;
+    lumVert(ax + nx, ay + ny, 0, 1, c, al, ty, seed, pulse); lumVert(ax - nx, ay - ny, 0, -1, c, al, ty, seed, pulse); lumVert(bx + nx, by + ny, 1, 1, c, al, ty, seed, pulse);
+    lumVert(ax - nx, ay - ny, 0, -1, c, al, ty, seed, pulse); lumVert(bx - nx, by - ny, 1, -1, c, al, ty, seed, pulse); lumVert(bx + nx, by + ny, 1, 1, c, al, ty, seed, pulse);
+  }
+  function lumSeg(A, B, S, wd, c, al, ty, seed, pulse) {
+    var dx = B.x - A.x, dy = B.y - A.y, d = Math.sqrt(dx * dx + dy * dy); if (d <= A.R + B.R + 3) return;
+    lumBeam((A.x + dx / d * A.R * .9) * S, (A.y + dy / d * A.R * .9) * S, (B.x - dx / d * B.R * .9) * S, (B.y - dy / d * B.R * .9) * S, wd, c, al, ty, seed, pulse);
+  }
+  function lumRibbons(S, s) {
+    var str = LUM_RIBBON[mode] || .8, U = Math.min(w, h), i, o, H;
+    var sample = false; LUM.histAt += s; if (LUM.histAt >= .028) { LUM.histAt = 0; sample = true; }
+    for (i = 0; i < orbs.length; i++) {
+      o = orbs[i]; H = LUM.hist[i];
+      if (!H) H = LUM.hist[i] = { x: new Float32Array(LUM_HIST), y: new Float32Array(LUM_HIST), i: 0, n: 0, px: o.x, py: o.y, sp: 0 };
+      var jump = Math.abs(o.x - H.px) + Math.abs(o.y - H.py) > U * .22 || o.host >= 0 || o.sz < .08;
+      if (jump) H.n = 0;
+      var sp = Math.sqrt((o.x - H.px) * (o.x - H.px) + (o.y - H.py) * (o.y - H.py)) / Math.max(s, .008);
+      H.sp += (sp - H.sp) * Math.min(1, s * 5);
+      H.px = o.x; H.py = o.y;
+      if (sample) { H.x[H.i] = o.x; H.y[H.i] = o.y; H.i = (H.i + 1) % LUM_HIST; if (H.n < LUM_HIST) H.n++; }
+      if (H.n < 4 || jump) continue;
+      // faster orbs draw brighter ribbons; an orb at rest draws none
+      var al = clamp((H.sp - U * .02) / (U * .28), 0, 1) * str * (.35 + .65 * o.z) * clamp(o.sz * 1.4, 0, 1) * (.42 + oS.eSm * .3);
+      if (al < .012) continue;
+      lumPalAt(o.hue, lA); lumPalAt(o.hue + 1.6, lB);
+      var n = H.n, wd0 = o.R * S * .62, px = o.x, py = o.y, plx = 0, ply = 0, have = false, seed = i * 1.7;
+      for (var k = 0; k < n; k++) {
+        var idx = (H.i - 1 - k + LUM_HIST * 2) % LUM_HIST, qx = H.x[idx], qy = H.y[idx], dx = qx - px, dy = qy - py, L = Math.sqrt(dx * dx + dy * dy);
+        if (L < .6) continue;
+        var u0 = k / n, u1 = (k + 1) / n, w0 = wd0 * (1 - u0 * .82), w1 = wd0 * (1 - u1 * .82), nx = -dy / L, ny = dx / L;
+        if (!have) { plx = nx; ply = ny; have = true; }
+        lC[0] = lA[0] + (lB[0] - lA[0]) * u0; lC[1] = lA[1] + (lB[1] - lA[1]) * u0; lC[2] = lA[2] + (lB[2] - lA[2]) * u0;
+        var ax = px * S, ay = py * S, bx = qx * S, by = qy * S;
+        lumVert(ax + plx * w0, ay + ply * w0, u0, 1, lC, al, 0, seed, -1); lumVert(ax - plx * w0, ay - ply * w0, u0, -1, lC, al, 0, seed, -1); lumVert(bx + nx * w1, by + ny * w1, u1, 1, lC, al, 0, seed, -1);
+        lumVert(ax - plx * w0, ay - ply * w0, u0, -1, lC, al, 0, seed, -1); lumVert(bx - nx * w1, by - ny * w1, u1, -1, lC, al, 0, seed, -1); lumVert(bx + nx * w1, by + ny * w1, u1, 1, lC, al, 0, seed, -1);
+        px = qx; py = qy; plx = nx; ply = ny;
+      }
+    }
+  }
+  // the fine structure between the orbs, per mode (the same pairs the classic look threads)
+  function lumLattice(S, now) {
+    var U = Math.min(w, h), i, o, kAge = (now - oS.kickAt) / 1000, bead = kAge < .55 ? kAge / .55 : -1, beatN = clamp(beatPulse, 0, 1.2);
+    if (mode === 'pulse') {
+      var glowK = .07 + beatN * .3 + oS.bSm * .08;
+      for (i = 0; i < fiboPairs.length; i++) {
+        var A = orbs[fiboPairs[i][0]], B = orbs[fiboPairs[i][1]], zz = (A.z + B.z) * .5;
+        lumPalAt(oS.hueDrift + zz * 1.5, lA);
+        lumSeg(A, B, S, (1.6 + zz * 2.2) * S, lA, glowK * (.3 + .7 * zz) * Math.min(A.sz, B.sz), 1, i, bead >= 0 ? (i % 2 ? bead : 1 - bead) : -1);
+      }
+    } else if (mode === 'wave') {
+      for (var st = 0; st < 2; st++) {
+        var list = [];
+        for (i = st; i < orbs.length; i += 2) if (orbs[i].sz > .05) list.push(orbs[i]);
+        list.sort(function (a, b) { return a.u - b.u; });
+        lumPalAt(st * 1.4 + oS.hueDrift + 1, lA);
+        // a smooth curve through the strand's orbs (Catmull-Rom), drawn as one soft band of light
+        var wdS = (5 + oS.bSm * 7) * S, alS = .13 + oS.mSm * .2 + beatN * .12, prevX = 0, prevY = 0, prevN = null, total = (list.length - 1) * 5, stepI = 0;
+        for (i = 0; i < list.length - 1; i++) {
+          var p0 = list[Math.max(0, i - 1)], p1 = list[i], p2 = list[i + 1], p3 = list[Math.min(list.length - 1, i + 2)];
+          if (p2.u - p1.u > .2) { prevN = null; stepI += 5; continue; }
+          for (var q5 = 0; q5 <= 5; q5++) {
+            var tt = q5 / 5, t2 = tt * tt, t3 = t2 * tt;
+            var sx = .5 * ((2 * p1.x) + (-p0.x + p2.x) * tt + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3) * S;
+            var sy = .5 * ((2 * p1.y) + (-p0.y + p2.y) * tt + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3) * S;
+            if (q5 === 0 && prevN === null) { prevX = sx; prevY = sy; prevN = [0, 0, false]; continue; }
+            if (q5 === 0) continue;
+            var ddx = sx - prevX, ddy = sy - prevY, dL = Math.sqrt(ddx * ddx + ddy * ddy) || 1, nx2 = -ddy / dL * wdS, ny2 = ddx / dL * wdS;
+            if (!prevN[2]) { prevN[0] = nx2; prevN[1] = ny2; prevN[2] = true; }
+            var ua = .5, zf = .4 + .6 * (p1.z + (p2.z - p1.z) * tt), al2 = alS * zf, bd = bead >= 0 ? bead : -1;
+            lumVert(prevX + prevN[0], prevY + prevN[1], ua, 1, lA, al2, 1, i, -1); lumVert(prevX - prevN[0], prevY - prevN[1], ua, -1, lA, al2, 1, i, -1); lumVert(sx + nx2, sy + ny2, ua, 1, lA, al2, 1, i, -1);
+            lumVert(prevX - prevN[0], prevY - prevN[1], ua, -1, lA, al2, 1, i, -1); lumVert(sx - nx2, sy - ny2, ua, -1, lA, al2, 1, i, -1); lumVert(sx + nx2, sy + ny2, ua, 1, lA, al2, 1, i, -1);
+            prevX = sx; prevY = sy; prevN[0] = nx2; prevN[1] = ny2; stepI++;
+          }
+        }
+      }
+    } else if (mode === 'ripple') {
+      var maxDist = U * .3;
+      for (i = 0; i < orbs.length; i++) connectionCounts[i] = 0;
+      for (var a = 0; a < orbs.length; a++) {
+        var oa = orbs[a];
+        if (oa.host >= 0) {
+          var hs = orbs[oa.host];
+          if (oa.sz > .05) { lumPalAt(oa.hue, lA); lumBeam(oa.x * S, oa.y * S, hs.x * S, hs.y * S, (oa.r * 1.1 * oa.sz + 1.5) * S, lA, .5 * oa.sz, 1, a, -1); }
+          continue;
+        }
+        for (var b = a + 1; b < orbs.length; b++) {
+          var ob = orbs[b]; if (ob.host >= 0 || connectionCounts[a] >= 2 || connectionCounts[b] >= 2) continue;
+          var dist = Math.hypot(ob.x - oa.x, ob.y - oa.y);
+          if (dist > maxDist || dist < 1) continue;
+          connectionCounts[a]++; connectionCounts[b]++;
+          lumPalAt(oa.hue, lA);
+          lumSeg(oa, ob, S, (1.6 + oS.bSm * 2.4) * S, lA, (1 - dist / maxDist) * (.12 + oS.bSm * .4 + beatN * .14), 1, a + b, -1);
+        }
+      }
+    } else if (mode === 'chaos') {
+      for (i = 0; i < oS.arcs.length; i++) {
+        var arc = oS.arcs[i], L = Math.hypot(arc.b.x - arc.a.x, arc.b.y - arc.a.y);
+        lumPalAt(arc.a.hue, lA); lA[0] = lA[0] * .5 + .5; lA[1] = lA[1] * .5 + .5; lA[2] = lA[2] * .5 + .5;
+        lumBeam(arc.a.x * S, arc.a.y * S, arc.b.x * S, arc.b.y * S, Math.max(6, L * .16) * S, lA, arc.life * .9, 2, arc.seed, -1);
+      }
+    }
+    // energy sent from one orb to another by a tap: a bead of light along a beam
+    for (i = 0; i < waves.length; i++) {
+      var wv = waves[i], c = presets[preset].accent; lA[0] = c[0] / 255; lA[1] = c[1] / 255; lA[2] = c[2] / 255;
+      lumBeam(wv.x1 * S, wv.y1 * S, wv.x2 * S, wv.y2 * S, (3 + wv.power * 3) * S, lA, wv.life * .5, 1, i, clamp(wv.front / 72, 0, 1));
+    }
+  }
+  function lumRing(x, y, R0, wd, ch, c, al) {
+    var d = LUM.data.ring, p = lumLine.r * 72; if (p + 72 > d.length || al < .004 || R0 < .5) return;
+    var half = R0 + wd * 3 + ch + 2;
+    for (var v = 0; v < 6; v++) {
+      d[p++] = v === 1 || v === 2 || v === 4 ? 1 : -1; d[p++] = v === 2 || v === 4 || v === 5 ? 1 : -1;
+      d[p++] = x; d[p++] = y; d[p++] = half; d[p++] = R0; d[p++] = c[0]; d[p++] = c[1]; d[p++] = c[2]; d[p++] = al; d[p++] = wd; d[p++] = ch;
+    }
+    lumLine.r++;
+  }
+  function lumPoint(x, y, size, c, al) {
+    var d = LUM.data.pt, p = lumLine.p * 7; if (p + 7 > d.length || al < .01) return;
+    d[p] = x; d[p + 1] = y; d[p + 2] = size; d[p + 3] = c[0]; d[p + 4] = c[1]; d[p + 5] = c[2]; d[p + 6] = al; lumLine.p++;
+  }
+  function lumDraw(now, dt) {
+    if (!LUM.ok && !LUM.failed) lumInit();
+    if (!LUM.ok) return false;
+    var g = LUM.gl;
+    if (g.isContextLost && g.isContextLost()) { LUM.lost++; lumDestroy(); return false; }
+    var t0 = performance.now(), s = dt / 1000, t = now * .001, U = Math.min(w, h), i, o;
+    // resolution follows the frame time: long frames lower it, steady ones bring it back
+    if (dt > frameInterval * 1.6) { LUM.slow++; LUM.fast = 0; } else { LUM.fast++; LUM.slow = Math.max(0, LUM.slow - 1); }
+    if (LUM.slow > 40 && LUM.scaleK > .56) { LUM.scaleK = Math.max(.56, LUM.scaleK * .86); LUM.slow = 0; }
+    else if (LUM.fast > 300 && LUM.scaleK < 1) { LUM.scaleK = Math.min(1, LUM.scaleK * 1.08); LUM.fast = 0; }
+    var S = scale * LUM.scaleK, cw = Math.max(2, Math.round(w * S)), ch = Math.max(2, Math.round(h * S));
+    if (orbCanvas.width !== cw || orbCanvas.height !== ch) { orbCanvas.width = cw; orbCanvas.height = ch; }
+    if (!oglShown) { oglShown = true; orbCanvas.style.display = 'block'; }
+    orbCanvas.style.opacity = canvas.style.opacity;
+    lumPalette(s);
+    var eN = clamp((musicLevel - .08) / 1.1, 0, 1), bN = clamp(bassLevel / 1.2, 0, 1), mN = clamp(midLevel / 1.1, 0, 1), hN = clamp(highLevel / 1.1, 0, 1), beatN = clamp(beatPulse / 1.2, 0, 1);
+    var kAge = (now - oS.kickAt) / 1000, hx = oS.hx, hy = oS.hy, hr = oS.hr;
+    // a kick: a prismatic shock ring leaves the hero and pushes the dust
+    if (oS.kickAt !== LUM.lastKick) { LUM.lastKick = oS.kickAt; if (kAge < .2 && oS.kickPow > .35 && (!LUM.shocks.length || LUM.shocks[LUM.shocks.length - 1].life < .55)) { if (LUM.shocks.length >= 2) LUM.shocks.shift(); LUM.shocks.push({ r: hr * 1.1, life: 1, pow: oS.kickPow }); } }
+    g.viewport(0, 0, cw, ch); g.clear(g.COLOR_BUFFER_BIT);
+    // ---- 1. light behind the spheres: ribbons, lattice, dust ----
+    lumLine.n = 0; lumLine.r = 0; lumLine.p = 0;
+    lumRibbons(S, s); lumLattice(S, now);
+    var pal = presetRgb, dustC = lA;
+    for (i = 0; i < LUM.dust.length; i++) {
+      var du = LUM.dust[i], ddx = du.x - hx, ddy = du.y - hy, dd = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+      for (var sk = 0; sk < LUM.shocks.length; sk++) { var sh = LUM.shocks[sk], gap = Math.abs(dd - sh.r); if (gap < U * .05) { var f = (1 - gap / (U * .05)) * sh.life * sh.pow * 26 * du.z; du.vx += ddx / dd * f * s * 8; du.vy += ddy / dd * f * s * 8; } }
+      // a slow drift round the hero, quicker for the near motes (parallax)
+      du.vx += (-ddy / dd * (.6 + mN * 2.2) * du.z - du.vx * 1.6) * s; du.vy += (ddx / dd * (.6 + mN * 2.2) * du.z - du.vy * 1.6) * s;
+      du.x += du.vx * s * 26; du.y += du.vy * s * 26;
+      if (du.x < -8) du.x = w + 8; else if (du.x > w + 8) du.x = -8; if (du.y < -8) du.y = h + 8; else if (du.y > h + 8) du.y = -8;
+      lumPalAt(du.col + oS.hueDrift, dustC);
+      var tw = .5 + .5 * Math.sin(t * (1 + du.z * 2) + du.tw);
+      if (du.z > .94) lumPoint(du.x * S, du.y * S, Math.max(14, (du.z - .94) * 500 * S + 16), dustC, .04 + .035 * tw + hatEnv * .03);
+      else lumPoint(du.x * S, du.y * S, (1.6 + du.z * 4.2 + hatEnv * du.z * 3) * S, dustC, (.1 + .34 * tw * du.z + hatEnv * .4 * tw) * (.5 + .5 * du.z));
+    }
+    g.blendFunc(g.ONE, g.ONE);
+    var P = lumUse('line', LUM.bufs.line); g.uniform2f(P.u.res, cw, ch); g.uniform1f(P.u.uT, t % 600);
+    if (lumLine.n) { g.bufferSubData(g.ARRAY_BUFFER, 0, LUM.data.line.subarray(0, lumLine.n * 11)); g.drawArrays(g.TRIANGLES, 0, lumLine.n); }
+    P = lumUse('pt', LUM.bufs.pt); g.uniform2f(P.u.res, cw, ch);
+    if (lumLine.p) { g.bufferSubData(g.ARRAY_BUFFER, 0, LUM.data.pt.subarray(0, lumLine.p * 7)); g.drawArrays(g.POINTS, 0, lumLine.p); }
+    // ---- 2. the spheres, far to near, with the hero in its place among them ----
+    g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    if (LUM.order.length !== orbs.length) LUM.order = orbs.slice();
+    LUM.order.sort(function (a, b) { return a.z - b.z; });
+    var la = oS.lightAng, gLx = Math.cos(la), gLy = Math.sin(la), lightCentre = mode === 'pulse' || mode === 'vortex';
+    var cres = oS.lp[0] * (1 + (mode === 'chaos' ? beatPulse * .6 : 0)), spec = oS.lp[1], irid = oS.lp[2] * (.75 + clamp(highLevel, 0, 1.2) * .5), fuseK = LUM_FUSE[mode] || .5;
+    // the hero's colours: the palette's first and third colour drifting with the music, a pale tint and an accent
+    LUM.heroHue = (LUM.heroHue + s * (eN * .45 + beatN * .35)) % 6.2832;
+    var hc1 = lumPalAt(0 + .35 * Math.sin(LUM.heroHue), [0, 0, 0]), hc3 = lumPalAt(2 + .35 * Math.sin(LUM.heroHue + 2.1), [0, 0, 0]), hc4 = lumPalAt(3, [0, 0, 0]);
+    var hc2 = [hc1[0] * .45 + .55, hc1[1] * .45 + .55, hc1[2] * .45 + .55];
+    var heroGlow = [(hc1[0] + hc3[0]) * .5, (hc1[1] + hc3[1]) * .5, (hc1[2] + hc3[2]) * .5];
+    function drawOrbs(back) {
+      var d = LUM.data.orb, p = 0, cnt = 0;
+      for (var k = 0; k < LUM.order.length; k++) {
+        var o = LUM.order[k], R = o.R * S;
+        if (o.sz < .02 || R < .6 || ((o.behind || 0) > .5) !== back) continue;
+        lumPalAt(o.hue, lA); lumPalAt(o.hue + 1.6, lB);
+        var dx = hx - o.x, dy = hy - o.y, dl = Math.sqrt(dx * dx + dy * dy) || 1, lx = gLx, ly = gLy;
+        if (lightCentre) { lx = dx / dl; ly = dy / dl; }
+        else if (mode === 'ripple' && o.near >= 0) { var nb0 = orbs[o.near], ndx = nb0.x - o.x, ndy = nb0.y - o.y, nd = Math.sqrt(ndx * ndx + ndy * ndy) || 1, wgt = clamp(1 - nd / (U * .35), 0, 1); lx = gLx * (1 - wgt) + ndx / nd * wgt; ly = gLy * (1 - wgt) + ndy / nd * wgt; var ln = Math.sqrt(lx * lx + ly * ly) || 1; lx /= ln; ly /= ln; }
+        // nearest free neighbour at a similar depth: the two reach for each other
+        var nbx = 0, nby = 0, nbr = 1, fuse = 0, best = 1e9, nb = null;
+        for (var j = 0; j < orbs.length; j++) {
+          var q = orbs[j]; if (q === o || q.sz < .3 || q.host >= 0) continue;
+          var ex = q.x - o.x, ey = q.y - o.y, gapN = (Math.sqrt(ex * ex + ey * ey) - o.R - q.R) / o.R;
+          if (gapN < best && Math.abs(q.z - o.z) < .3) { best = gapN; nb = q; }
+        }
+        if (nb && best < 1.1 && o.host < 0) {
+          nbx = (nb.x - o.x) / o.R; nby = (nb.y - o.y) / o.R; nbr = Math.min(1.6, nb.R / o.R);
+          fuse = clamp(1 - best / 1.1, 0, 1) * fuseK * clamp(1 - Math.abs(nb.z - o.z) / .3, 0, 1) * clamp(o.sz, 0, 1);
+          lumPalAt(nb.hue, lC);
+        } else { lC[0] = lC[1] = lC[2] = 0; }
+        var depthDim = .55 + .45 * o.z, fade = clamp(o.sz * 1.4, 0, 1) * depthDim * (back ? .8 : 1);
+        var heroK = clamp(1.25 - dl / (U * .55), 0, 1), wob = Math.min(1.3, (o.wob || 0) + (o.mass > 1 ? .25 : 0) + fuse * .25);
+        var X = o.x * S, Y = o.y * S;
+        for (var v = 0; v < 6; v++) {
+          d[p++] = v === 1 || v === 2 || v === 4 ? 1 : -1; d[p++] = v === 2 || v === 4 || v === 5 ? 1 : -1;
+          d[p++] = X; d[p++] = Y; d[p++] = R; d[p++] = o.z;
+          d[p++] = lA[0]; d[p++] = lA[1]; d[p++] = lA[2]; d[p++] = o.flare;
+          d[p++] = lB[0]; d[p++] = lB[1]; d[p++] = lB[2]; d[p++] = fade;
+          d[p++] = lx; d[p++] = ly; d[p++] = cres; d[p++] = spec;
+          d[p++] = o.spin; d[p++] = wob; d[p++] = irid; d[p++] = heroK;
+          d[p++] = nbx; d[p++] = nby; d[p++] = nbr; d[p++] = fuse;
+          d[p++] = lC[0]; d[p++] = lC[1]; d[p++] = lC[2];
+        }
+        cnt++;
+      }
+      if (!cnt) return;
+      var Po = lumUse('orb', LUM.bufs.orb);
+      g.uniform2f(Po.u.res, cw, ch); g.uniform1f(Po.u.uChroma, oS.lp[4] * (1 + hatEnv)); g.uniform1f(Po.u.uHat, Math.min(1, hatEnv) * .9); g.uniform1f(Po.u.uGlow, oS.lp[3]);
+      g.uniform3f(Po.u.uHero, heroGlow[0], heroGlow[1], heroGlow[2]);
+      g.bufferSubData(g.ARRAY_BUFFER, 0, d.subarray(0, p)); g.drawArrays(g.TRIANGLES, 0, cnt * 6);
+    }
+    drawOrbs(true);
+    P = lumUse('hero', LUM.bufs.quad);
+    g.uniform2f(P.u.res, cw, ch); g.uniform2f(P.u.uC, hx * S, hy * S); g.uniform1f(P.u.uR, hr * 1.16 * S);
+    g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, LUM.noise); g.uniform1i(P.u.nz, 0);
+    g.uniform1f(P.u.uT, sceneT); g.uniform1f(P.u.uPh, (sceneT * .16 + flowPhase * .05) % 6.2832); g.uniform1f(P.u.uKick, Math.min(4, kAge)); g.uniform1f(P.u.uFade, 1);
+    g.uniform4f(P.u.uM1, bN, mN, hN, beatN); g.uniform4f(P.u.uM2, eN, Math.min(1, snareEnv), Math.min(1, hatEnv), 0);
+    // the globe's filaments wander; the snare makes one jump, the kick thickens them all, and a finger
+    // held near the globe draws the nearest one toward it (as a real plasma globe does)
+    if (!LUM.fil) { LUM.fil = []; LUM.filBuf = new Float32Array(12); for (i = 0; i < 6; i++) LUM.fil.push({ a: i * 1.047 + rand(-.3, .3), v: rand(-.25, .25), s: .7, ph: rand(0, 6.28) }); LUM.filSnare = snareHits; }
+    if (snareHits !== LUM.filSnare) { LUM.filSnare = snareHits; var jf = LUM.fil[snareHits % 6]; jf.a += rand(.7, 1.8) * (snareHits % 2 ? 1 : -1); jf.s = 1.5; }
+    var pulled = -1, pa = 0;
+    if (pointer && typeof pointer.x === 'number') { var pdx = pointer.x - hx, pdy = pointer.y - hy, pd = Math.sqrt(pdx * pdx + pdy * pdy); if (pd < U * .42) { pa = Math.atan2(pdy, pdx); var bestA = 9; for (i = 0; i < 6; i++) { var df = Math.abs(Math.atan2(Math.sin(LUM.fil[i].a - pa), Math.cos(LUM.fil[i].a - pa))); if (df < bestA) { bestA = df; pulled = i; } } } }
+    for (i = 0; i < 6; i++) {
+      var fl = LUM.fil[i];
+      fl.a += s * (fl.v * (.6 + eN * 1.6) + .22 * Math.sin(t * .37 + fl.ph));
+      var tgt = .8 + .3 * Math.sin(t * .5 + fl.ph * 2) + eN * .35 + beatN * .5;
+      if (i === pulled) { fl.a += Math.atan2(Math.sin(pa - fl.a), Math.cos(pa - fl.a)) * Math.min(1, s * 7); tgt = 1.6; }
+      fl.s += (tgt - fl.s) * Math.min(1, s * (tgt > fl.s ? 9 : 2.5));
+      LUM.filBuf[i * 2] = Math.atan2(Math.sin(fl.a), Math.cos(fl.a)); LUM.filBuf[i * 2 + 1] = fl.s;
+    }
+    g.uniform2fv(P.u['uF[0]'], LUM.filBuf);
+    g.uniform3f(P.u.c1, hc1[0], hc1[1], hc1[2]); g.uniform3f(P.u.c2, hc2[0], hc2[1], hc2[2]); g.uniform3f(P.u.c3, hc3[0], hc3[1], hc3[2]); g.uniform3f(P.u.c4, hc4[0], hc4[1], hc4[2]);
+    g.drawArrays(g.TRIANGLES, 0, 6);
+    drawOrbs(false);
+    // ---- 3. light in front: shock rings, tap rings, charge, sparks ----
+    lumLine.p = 0;
+    for (i = LUM.shocks.length - 1; i >= 0; i--) {
+      var sh2 = LUM.shocks[i]; sh2.r += s * U * (.5 + sh2.pow * .3) * (.35 + .65 * sh2.life); sh2.life -= s * 1.5;
+      if (sh2.life <= 0) { LUM.shocks.splice(i, 1); continue; }
+      lumRing(hx * S, hy * S, sh2.r * S, (5 + (1 - sh2.life) * 16) * S, (2 + sh2.life * 6) * S, heroGlow, sh2.life * sh2.life * (.1 + sh2.pow * .12));
+    }
+    var acc = presets[preset].accent; lA[0] = acc[0] / 255; lA[1] = acc[1] / 255; lA[2] = acc[2] / 255;
+    for (i = 0; i < impulses.length; i++) { var im = impulses[i]; lumRing(im.x * S, im.y * S, im.front * S, (4 + (1 - im.life) * 14) * S, (1 + im.life * 3) * S, lA, im.life * im.life * im.life * .26 * im.power); }
+    for (i = 0; i < orbs.length; i++) { o = orbs[i]; if (!(o.charge > .02)) continue; lumPalAt(o.hue, lB); lumRing(o.x * S, o.y * S, o.R * (1.9 + o.charge * 1.5) * S, (2 + o.charge * 4) * S, 2 * S, lB, o.charge * .5); }
+    for (i = 0; i < particles.length; i++) {
+      var pt = particles[i]; if (!pt.burst) continue;
+      var pc = pal[pt.color % pal.length] || acc; lB[0] = pc[0] / 255; lB[1] = pc[1] / 255; lB[2] = pc[2] / 255;
+      lumPoint(pt.x * S, pt.y * S, (3 + pt.size * 3.5 * (.6 + pt.life)) * S, lB, pt.life * .95);
+    }
+    for (i = 0; i < trails.length; i++) {
+      var tr = trails[i]; if (tr.life <= .01) continue;
+      var tc = pal[tr.color % pal.length] || acc; lB[0] = tc[0] / 255; lB[1] = tc[1] / 255; lB[2] = tc[2] / 255;
+      lumPoint(tr.x * S, tr.y * S, (2.5 + tr.size * 3 * tr.life) * S, lB, tr.life * .5);
+    }
+    g.blendFunc(g.ONE, g.ONE);
+    if (lumLine.r) { P = lumUse('ring', LUM.bufs.ring); g.uniform2f(P.u.res, cw, ch); g.bufferSubData(g.ARRAY_BUFFER, 0, LUM.data.ring.subarray(0, lumLine.r * 72)); g.drawArrays(g.TRIANGLES, 0, lumLine.r * 6); }
+    if (lumLine.p) { P = lumUse('pt', LUM.bufs.pt); g.uniform2f(P.u.res, cw, ch); g.bufferSubData(g.ARRAY_BUFFER, 0, LUM.data.pt.subarray(0, lumLine.p * 7)); g.drawArrays(g.POINTS, 0, lumLine.p); }
+    LUM.frames++; LUM.drawMs += (performance.now() - t0 - LUM.drawMs) * .05;
+    return true;
+  }
+  function setOrbLook(name, quiet) {
+    name = name === 'lumen' ? 'lumen' : 'classic';
+    if (name === orbLook) return;
+    if (orbLook === 'lumen') lumDestroy(); else oglDestroy();
+    orbLook = name; LUM.failed = false; oglFailed = false; lumCleared = false;
+    if (!quiet) { try { localStorage.setItem('nexus.party.orbLook', name); } catch (e) {} }
+    root.setAttribute('data-orb-look', name);
+  }
+  var lumCleared = false;
   function render(now, token) {
     if (!active || token !== runId || document.hidden || root.classList.contains('hidden')) { raf = 0; return; }
     var elapsed = now - lastFrame;
@@ -2166,10 +2805,16 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     } else {
       flowCanvasCleared = false;
       canvas.style.opacity = glOk ? String((1 - flowMix) * (inkMix > 0 ? 1 - inkMix * 2 : 1)) : '1';
-      drawAtmosphere(now);
-      drawWakes(); drawConnections(now); drawTrails();
-      if (!drawOrbsGL(now)) drawOrbs2D(now);
-      drawCharge();
+      if (orbLook === 'lumen' && glOk && lumDraw(now, dt)) {
+        // the Lumen look draws everything on the orb layer; the 2D canvas only receives touches
+        if (!lumCleared) { ctx.clearRect(0, 0, w, h); lumCleared = true; }
+      } else {
+        lumCleared = false;
+        drawAtmosphere(now);
+        drawWakes(); drawConnections(now); drawTrails();
+        if (!drawOrbsGL(now)) drawOrbs2D(now);
+        drawCharge();
+      }
     }
     raf = requestAnimationFrame(function (t) { render(t, token); });
   }
@@ -2410,7 +3055,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     selected = null; pointer = null; gesture = null; impulses.length = 0; waves.length = 0; inkG = null; inkTwist.on = false; flowTouchReset(true);
     try { if (window.Android && Android.meterDetail) Android.meterDetail(false); } catch (e) {}
     ctx.clearRect(0, 0, w, h);
-    glDestroy(); oglDestroy();
+    glDestroy(); oglDestroy(); lumDestroy();
   }
   // The controls fade out after a few seconds without a touch, leaving only the visuals; any touch on
   // Party Mode brings them back (and still reaches the field underneath).
@@ -2435,13 +3080,15 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     soundOn = localStorage.getItem('nexus.party.sound') === '1';
     setBackdrop(localStorage.getItem('nexus.party.backdrop') || 'classic');
     setExperience(localStorage.getItem('nexus.party.experience') || 'orb');
+    setOrbLook(localStorage.getItem('nexus.party.orbLook') || 'classic', true);
+    fxLook.flow = localStorage.getItem('nexus.party.look.flow') === 'x' ? 'x' : 'classic'; fxLook.ink = localStorage.getItem('nexus.party.look.ink') === 'x' ? 'x' : 'classic';
   } catch (e) { setPreset('orb'); }
   syncExperienceUi();
   soundButton.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
   soundButton.querySelector('span').textContent = soundOn ? 'SOUND FX ON' : 'SOUND FX OFF';
   setMode('pulse');
-  window.NexusParty = { setExperience: setExperience, setBackdrop: setBackdrop,
-    state: function () { return { experience: experience, backdrop: backdrop, gl: glOk, glFailed: glFailed, glFrames: glFrames, glScale: glScale, quality: glQuality, flowMix: flowMix, bgMix: bgMix, surge: surge, flowPhase: flowPhase, classicWeight: classicWeight, active: active, variant: glVariant,
+  window.NexusParty = { setExperience: setExperience, setBackdrop: setBackdrop, setOrbLook: function (n) { setOrbLook(n); }, setLook: setLook,
+    state: function () { return { looks: { orb: orbLook, flow: fxLook.flow, ink: fxLook.ink }, memory: { on: !!fx.a, failed: fx.failed, frames: fx.frames, size: [fx.w, fx.h], inkx: !!INKX_SHADER }, orbLook: orbLook, lumen: { ok: LUM.ok, failed: LUM.failed, frames: LUM.frames, scaleK: LUM.scaleK, drawMs: LUM.drawMs, lost: LUM.lost, shocks: LUM.shocks.length, verts: lumLine.n, rings: lumLine.r || 0, points: lumLine.p || 0 }, experience: experience, backdrop: backdrop, gl: glOk, glFailed: glFailed, glFrames: glFrames, glScale: glScale, quality: glQuality, flowMix: flowMix, bgMix: bgMix, surge: surge, flowPhase: flowPhase, classicWeight: classicWeight, active: active, variant: glVariant,
       build: buildUp, beatPhase: beatPhase, beatPeriod: beatPeriod, beatConfidence: beatConfidence, burst: burstEnv, burstPower: burstPower, burstAge: burstAge, burstCount: burstCount, recoil: fieldRecoil,
       bassFast: bassFast, bassSlow: bassSlow, energyFast: energyFast, energySlow: energySlow,
       organism: { frag: flowFrag, tension: flowTension, calm: flowCalm, swirl: flowSwirl, hueT: flowHueT, tilt: flowTilt, kicks: kickCount, kickAge: kickAge,
