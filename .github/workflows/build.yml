@@ -2,6 +2,15 @@ name: Build Nexus
 
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Normal release: leave empty. ROLL BACK: enter an older tag or commit (for example before-liquid-dreams-x). That older code is rebuilt with a new, higher build number, so the truck installs it over the top from Settings and keeps its settings.'
+        required: false
+        default: ''
+      publish:
+        description: 'Publish to the truck (the "latest" release). Untick to only build and verify.'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -11,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.source_ref }}
 
       - uses: actions/setup-java@v5
         with:
@@ -60,6 +71,7 @@ jobs:
           node --check app/src/main/assets/intro.js
           node --check app/src/main/assets/cinema.js
           node --check app/src/main/assets/musicbar.js
+          if [ -f app/src/main/assets/liquidx.js ]; then node --check app/src/main/assets/liquidx.js; node tools/voice-test/liquid-dreams-x.test.js; fi
           node tools/voice-test/production-visual-upgrade.test.js
           node tools/voice-test/visual-world-packs.test.js
           node tools/voice-test/nexus-visuals.test.js
@@ -127,6 +139,10 @@ jobs:
           test "$NEW_CERT" = "$KEY_CERT"
           curl --fail --silent --show-error --location "https://github.com/nathanzehner34-lang/nexus-box/releases/download/latest/nexus.apk" -o /tmp/nexus-current.apk
           OLD_PACKAGE="$("$AAPT" dump badging /tmp/nexus-current.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")"
+          OLD_VERSION="$("$AAPT" dump badging /tmp/nexus-current.apk | sed -n "s/^package:.*versionCode='\\([^']*\\)'.*/\\1/p")"
+          test -n "$OLD_VERSION"
+          test "$VERSION" -gt "$OLD_VERSION"
+          echo "OLD_VERSION=$OLD_VERSION" >> "$GITHUB_ENV"
           test "$OLD_PACKAGE" = "$PACKAGE"
           "$APKSIGNER" verify --print-certs /tmp/nexus-current.apk > /tmp/nexus-old-certificate.txt
           OLD_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' /tmp/nexus-old-certificate.txt | head -n1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
@@ -137,12 +153,35 @@ jobs:
       - name: Prepare download
         run: cp app/build/outputs/apk/debug/app-debug.apk nexus.apk
 
-      - name: Publish to "latest" release
+      - name: Keep a copy of the build being replaced
+        if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The exact APK that was on the truck stays downloadable under its own name.
+          if ! gh release view "nexus-build-$OLD_VERSION" >/dev/null 2>&1; then
+            cp /tmp/nexus-current.apk "nexus-build-$OLD_VERSION.apk"
+            gh release create "nexus-build-$OLD_VERSION" "nexus-build-$OLD_VERSION.apk" \
+              --title "Archive of Nexus $OLD_VERSION" \
+              --notes "The Nexus APK that was current before build ${{ github.run_number }}. To go back to this version and keep the truck's settings, do not install this file: run the Build Nexus workflow with source_ref set to its tag or commit, which republishes the older code as a new update." \
+              --latest=false
+          fi
+
+      - name: Publish to "latest" release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          if [ -z "$SOURCE_REF" ] && [ -f release-notes.md ]; then
+            cp release-notes.md /tmp/notes.md
+          elif [ -n "$SOURCE_REF" ]; then
+            printf 'Rollback build: the Nexus code from %s, rebuilt as build %s so it installs over the top.\n\nOn the truck: Settings, DOWNLOAD UPDATE.\n' "$SOURCE_REF" "${{ github.run_number }}" > /tmp/notes.md
+          else
+            printf 'Install on the truck box: open this page on the box and tap nexus.apk.\n' > /tmp/notes.md
+          fi
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest nexus.apk \
             --title "Nexus (build ${{ github.run_number }})" \
-            --notes "Install on the truck box: open this page on the box and tap nexus.apk." \
+            --notes-file /tmp/notes.md \
             --latest

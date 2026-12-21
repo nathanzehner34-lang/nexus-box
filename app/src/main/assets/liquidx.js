@@ -1,5 +1,6 @@
-/* NEXUS — LIQUID DREAMS X (experimental)
-   A separate, self-contained visual engine. The original Liquid Dreams (experiences.js) is untouched.
+/* NEXUS — LIQUID DREAMS X
+   A separate, self-contained visual engine beside the original Liquid Dreams (experiences.js), which is untouched.
+   It has the original's controls (dock, panel, sliders, saved looks, Play All, tap / hold / two-finger touch).
 
    What is in here:
    - RENDERER: its own WebGL canvas. Each world is one small fragment program drawn into a low-resolution
@@ -41,7 +42,10 @@
 uniform vec2 R,KP;
 uniform float T,TR,Q,XF,KT,EV,SEED;
 uniform vec4 B1,B2,B3,B4,X1,X2;
-uniform vec3 TP,P0,P1,P2,P3;
+uniform vec3 TP,PA0,PA1,PA2,PA3,PB0,PB1,PB2,PB3;
+uniform vec4 CW;
+uniform float GS,MV;
+vec3 P0,P1,P2,P3;
 `;
   var HEAD = PREC + UNI + `
 uniform sampler2D prev,nz;
@@ -60,11 +64,23 @@ vec3 fade8(vec3 h,float k){return max(h*k-1.6/255.,0.);}
   var FOOT = `
 void main(){
  vec2 un=gl_FragCoord.xy/R;vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;vec2 asp=vec2(R.y/R.x,1.);
- vec3 col=world(uv);
- vec2 fl=flow(uv);
- vec2 td=uv-TP.xy;fl+=vec2(-td.y,td.x)*TP.z*exp(-dot(td,td)*7.)*.09;
+ // COLOUR WAVE: a tap picks new colours, which spread from the finger and replace the old ones as they pass
+ float wv=1.,front=0.;
+ if(CW.w>.5){vec2 wd=uv-CW.xy;float dist=length(wd)+.02*(n1(uv*6.+CW.z*2.)-.5);wv=smoothstep(CW.z+.02,CW.z-.16,dist);float fz=(dist-CW.z)/.05;front=exp(-fz*fz);}
+ P0=mix(PB0,PA0,wv);P1=mix(PB1,PA1,wv);P2=mix(PB2,PA2,wv);P3=mix(PB3,PA3,wv);
+ // GRAVITY POINT: press and hold. The world is pulled, stretched and swirled into the finger, and springs back on release
+ vec2 gd=uv-TP.xy;float gr=length(gd)+1e-4,gk=exp(-gr*gr/.42);
+ float ga=GS*(2.6*exp(-gr*3.2)+.7*gk);
+ vec2 wuv=TP.xy+rot(ga)*gd*(1.+GS*gk*1.7);
+ vec3 col=world(wuv);
+ vec2 fl=flow(uv)*MV;
+ fl+=vec2(-gd.y,gd.x)*max(GS,0.)*exp(-gr*gr*7.)*.05;
  vec3 h=texture2D(prev,un-fl*asp).rgb;
  col=blendFb(col,h,uv);
+ col+=mix(P2,P3,.4)*front*.16;
+ float gc=clamp(GS,0.,1.),grr=(gr-.06)/.011;
+ col*=1.-gc*.7*exp(-gr*gr*90.);
+ col+=P3*gc*exp(-grr*grr)*.3;
  if(XF<.999){
   float n=n1(uv*1.7+SEED*7.)*.6+n1(uv*4.3-SEED*3.)*.4;
   float m=smoothstep(n-.22,n+.22,XF*1.5-.25);
@@ -79,7 +95,7 @@ void main(){
 
   var WORLDS = [
     // ---------------------------------------------------------------- MERCURY
-    { id: 'mercury', name: 'Mercury', tag: 'Liquid chrome and molten metal',
+    { id: 'mercury', cost: 1, name: 'Mercury', tag: 'Liquid chrome and molten metal',
       aff: { bass: .9, bright: -.2, drive: .1, tempo: -.5, calm: .3, regular: 0, vocal: .2 }, pals: ['chrome', 'magma', 'rosegold', 'midnight', 'sunset'],
       src: `
 float hf(vec2 p){
@@ -121,7 +137,7 @@ vec3 world(vec2 uv){
 vec2 flow(vec2 uv){return vec2(0.);}
 vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.3);}` },
     // ---------------------------------------------------------------- PRISM
-    { id: 'prism', name: 'Prism', tag: 'Iridescent fluid that remembers the music',
+    { id: 'prism', cost: 0, name: 'Prism', tag: 'Iridescent fluid that remembers the music',
       aff: { bass: 0, bright: .5, drive: .1, tempo: 0, calm: .2, regular: 0, vocal: .9 }, pals: ['neon', 'ultraviolet', 'aurora', 'rosegold', 'abyss'],
       src: `
 float psi(vec2 p){float t=T*.1;return n1(p*1.4+vec2(t,-t*.6))+.5*n1(p*2.9+vec2(-t*.8,t));}
@@ -153,7 +169,7 @@ vec3 blendFb(vec3 c,vec3 h,vec2 uv){
  return h+c*(1.-l)*(1.-l)+P0*.02;
 }` },
     // ---------------------------------------------------------------- FRACTAL DEEP
-    { id: 'fractal', name: 'Fractal Deep', tag: 'An endless three-dimensional fractal flight',
+    { id: 'fractal', cost: 2, name: 'Fractal Deep', tag: 'An endless three-dimensional fractal flight',
       aff: { bass: .2, bright: .2, drive: .8, tempo: .6, calm: -.6, regular: .3, vocal: -.2 }, pals: ['ultraviolet', 'abyss', 'acid', 'neon', 'magma'],
       src: `
 vec4 ot;
@@ -214,7 +230,7 @@ vec3 world(vec2 uv){
 vec2 flow(vec2 uv){return -uv*(.002+B2.x*.006);}
 vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.42);}` },
     // ---------------------------------------------------------------- PLASMA STORM
-    { id: 'plasma', name: 'Plasma Storm', tag: 'Lightning thrown by the drums',
+    { id: 'plasma', cost: 1, name: 'Plasma Storm', tag: 'Lightning thrown by the drums',
       aff: { bass: .2, bright: .5, drive: 1, tempo: .4, calm: -.9, regular: -.2, vocal: -.1 }, pals: ['abyss', 'ultraviolet', 'neon', 'acid', 'midnight'],
       src: `
 float bolt(vec2 p,float ang,float sd,float t){
@@ -249,7 +265,7 @@ vec3 world(vec2 uv){
 vec2 flow(vec2 uv){return uv*(-.007-B2.x*.014)+vec2(-uv.y,uv.x)*.003;}
 vec3 blendFb(vec3 c,vec3 h,vec2 uv){h=fade8(hueTurn(h,.04),.78);return max(c,h);}` },
     // ---------------------------------------------------------------- NEBULA DRIFT
-    { id: 'nebula', name: 'Nebula Drift', tag: 'Deep-space clouds, dust and starlight', particles: { shape: 5, frac: .35, size: 1.5, gain: .8, spin: 0 },
+    { id: 'nebula', cost: 1, name: 'Nebula Drift', tag: 'Deep-space clouds, dust and starlight', particles: { shape: 5, frac: .35, size: 1.5, gain: .8, spin: 0 },
       aff: { bass: -.1, bright: 0, drive: -.7, tempo: -.6, calm: 1, regular: -.2, vocal: .3 }, pals: ['midnight', 'ultraviolet', 'sunset', 'aurora', 'rosegold'],
       src: `
 float cloud(vec2 q,float t){vec2 w=n2(q*.7+t)-.5;return fbm(q+w*1.5);}
@@ -278,7 +294,7 @@ vec3 world(vec2 uv){
 vec2 flow(vec2 uv){return vec2(.0005,0.);}
 vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.25);}` },
     // ---------------------------------------------------------------- HYPNOS
-    { id: 'hypnos', name: 'Hypnos', tag: 'Folding geometry on the beat',
+    { id: 'hypnos', cost: 0, name: 'Hypnos', tag: 'Folding geometry on the beat',
       aff: { bass: .1, bright: .2, drive: .5, tempo: .5, calm: -.3, regular: 1, vocal: -.1 }, pals: ['neon', 'acid', 'sunset', 'ultraviolet', 'aurora'],
       src: `
 float pat(vec2 q,float k){
@@ -316,7 +332,7 @@ vec3 world(vec2 uv){
 vec2 flow(vec2 uv){return uv*(.008+B2.x*.012)+vec2(-uv.y,uv.x)*.005*X1.w;}
 vec3 blendFb(vec3 c,vec3 h,vec2 uv){h=fade8(hueTurn(h,.05+B1.w*.05),.8);return max(c,h);}` },
     // ---------------------------------------------------------------- MURMURATION
-    { id: 'swarm', name: 'Murmuration', tag: 'A living cloud of light', particles: { shape: -1, frac: 1, size: 2, gain: 1, spin: 1 },
+    { id: 'swarm', cost: 0, name: 'Murmuration', tag: 'A living cloud of light', particles: { shape: -1, frac: 1, size: 2, gain: 1, spin: 1 },
       aff: { bass: -.1, bright: .7, drive: .2, tempo: .1, calm: .1, regular: 0, vocal: .5 }, pals: ['aurora', 'rosegold', 'abyss', 'sunset', 'neon'],
       src: `
 vec3 world(vec2 uv){
@@ -348,6 +364,7 @@ vec3 shape(float id,vec4 s){
  return vec3((s.xy-.5)*vec2(5.2,3.2),fract(s.z-T*.012-B4.x*.02)*4.2-1.9);
 }
 void main(){
+ P0=PA0;P1=PA1;P2=PA2;P3=PA3;
  vec3 a=shape(SHA,s),b=shape(SHB,s);
  float m=smoothstep(0.,1.,clamp(MORPH*1.4-s.w*.4,0.,1.));
  vec3 p=mix(a,b,m);
@@ -377,12 +394,14 @@ void main(){vec2 u=gl_FragCoord.xy/R,a=D*1.385/R,b=D*3.231/R;
  gl_FragColor=vec4(texture2D(src,u).rgb*.227+(texture2D(src,u+a).rgb+texture2D(src,u-a).rgb)*.316+(texture2D(src,u+b).rgb+texture2D(src,u-b).rgb)*.0703,1.);}`;
   // Final colour: a slight colour fringe on kicks, glow, a tone curve that keeps hue and saturation
   // (it scales by the brightest channel, so bright colours never bleach to white), vignette and dither.
-  var FS_FINAL = PREC + `uniform sampler2D src,blm;uniform vec2 R;uniform float K,BLM,HQ,TR;
+  var FS_FINAL = PREC + `uniform sampler2D src,blm;uniform vec2 R;uniform float K,BLM,HQ,TR,BRT,HUE;
 void main(){
  vec2 u=gl_FragCoord.xy/R,c=u-.5;vec3 col;
  if(HQ>.5){float ca=.0012+K*.0045;col=vec3(texture2D(src,u+c*ca).r,texture2D(src,u).g,texture2D(src,u-c*ca).b);}
  else col=texture2D(src,u).rgb;
  col+=texture2D(blm,u).rgb*BLM;
+ if(HUE>.002){vec3 hk=vec3(.57735);float hc=cos(HUE),hs=sin(HUE);col=max(col*hc+cross(hk,col)*hs+hk*dot(hk,col)*(1.-hc),0.);}
+ col*=BRT;
  float l=max(col.r,max(col.g,col.b))+1e-4;
  col*=(1.-exp(-l*1.55))/l;
  float g=dot(col,vec3(.299,.587,.114));
@@ -394,17 +413,68 @@ void main(){
 
   // Colours: dark to bright. The brightest stop is a tinted light, never plain white.
   var PALETTES = {
-    abyss: { c: [[.01, .02, .06], [.03, .2, .5], [.1, .7, .95], [.7, 1, .95]], warm: 0 },
-    magma: { c: [[.04, .005, .01], [.45, .04, .02], [1, .38, .05], [1, .85, .4]], warm: 1 },
-    ultraviolet: { c: [[.02, 0, .06], [.28, .03, .55], [.85, .2, .95], [1, .7, .95]], warm: .45 },
-    aurora: { c: [[0, .03, .04], [.02, .35, .3], [.2, .95, .5], [.75, 1, .7]], warm: .1 },
-    rosegold: { c: [[.04, .01, .03], [.5, .08, .25], [1, .4, .45], [1, .82, .6]], warm: .85 },
-    acid: { c: [[.01, .04, .01], [.1, .4, .05], [.7, 1, .1], [1, 1, .55]], warm: .4 },
-    midnight: { c: [[0, .01, .05], [.05, .1, .5], [.35, .4, 1], [.8, .85, 1]], warm: .05 },
-    sunset: { c: [[.05, 0, .08], [.55, .05, .4], [1, .45, .15], [1, .85, .45]], warm: .9 },
-    chrome: { c: [[.012, .016, .03], [.1, .16, .3], [.38, .6, .85], [.72, .88, 1]], warm: .2 },
-    neon: { c: [[.03, 0, .06], [.05, .3, .75], [1, .1, .6], [.6, 1, 1]], warm: .5 }
+    abyss: { name: 'Abyss', c: [[.01, .02, .06], [.03, .2, .5], [.1, .7, .95], [.7, 1, .95]], warm: 0 },
+    magma: { name: 'Magma', c: [[.04, .005, .01], [.45, .04, .02], [1, .38, .05], [1, .85, .4]], warm: 1 },
+    ultraviolet: { name: 'Ultraviolet', c: [[.02, 0, .06], [.28, .03, .55], [.85, .2, .95], [1, .7, .95]], warm: .45 },
+    aurora: { name: 'Aurora', c: [[0, .03, .04], [.02, .35, .3], [.2, .95, .5], [.75, 1, .7]], warm: .1 },
+    rosegold: { name: 'Rose Gold', c: [[.04, .01, .03], [.5, .08, .25], [1, .4, .45], [1, .82, .6]], warm: .85 },
+    acid: { name: 'Acid', c: [[.01, .04, .01], [.1, .4, .05], [.7, 1, .1], [1, 1, .55]], warm: .4 },
+    midnight: { name: 'Midnight', c: [[0, .01, .05], [.05, .1, .5], [.35, .4, 1], [.8, .85, 1]], warm: .05 },
+    sunset: { name: 'Sunset', c: [[.05, 0, .08], [.55, .05, .4], [1, .45, .15], [1, .85, .45]], warm: .9 },
+    chrome: { name: 'Liquid Chrome', c: [[.012, .016, .03], [.1, .16, .3], [.38, .6, .85], [.72, .88, 1]], warm: .2 },
+    neon: { name: 'Neon', c: [[.03, 0, .06], [.05, .3, .75], [1, .1, .6], [.6, 1, 1]], warm: .5 }
   };
+
+  // ==================================================================
+  // SETTINGS — the same controls the original Liquid Dreams has, kept under their own keys
+  // ==================================================================
+  var RANGES = { speed: [.2, 2], movement: [0, 2], audio: [.3, 2], bass: [.3, 2], colorSpeed: [.25, 3], brightness: [.6, 1.5], detail: [0, 2], complexity: [0, 2] };
+  var DEFAULTS = { v: 1, world: 'mercury', color: 'auto', auto: true, speed: 1, movement: 1, audio: 1, bass: 1, colorSpeed: 1, brightness: 1, detail: 1, complexity: 1, lowMotion: false, touch: true };
+  var PAL_ORDER = ['abyss', 'neon', 'ultraviolet', 'magma', 'aurora', 'rosegold', 'acid', 'midnight', 'sunset', 'chrome'];
+  var PLAY_V = [10, 30, 60], PLAY_C = [10, 20, 30];
+  var S = null, presets = [], play = null;
+  function worldIndex(id) { for (var i = 0; i < WORLDS.length; i++) if (WORLDS[i].id === id) return i; return -1; }
+  function normalize(v) {
+    var src = v && typeof v === 'object' ? v : {}, n = Object.assign({}, DEFAULTS);
+    Object.keys(DEFAULTS).forEach(function (k) { if (k in src && k !== 'v') n[k] = src[k]; });
+    if (worldIndex(n.world) < 0) n.world = DEFAULTS.world;
+    if (n.color !== 'auto' && !PALETTES[n.color]) n.color = 'auto';
+    n.auto = n.auto !== false; n.lowMotion = n.lowMotion === true; n.touch = n.touch !== false;
+    Object.keys(RANGES).forEach(function (k) { var x = Number(n[k]), r = RANGES[k]; n[k] = Math.max(r[0], Math.min(r[1], isFinite(x) ? x : DEFAULTS[k])); });
+    n.v = 1; return n;
+  }
+  function loadSettings() {
+    var saved = readJson('ldx.settings', null);
+    if (!saved) {
+      // First time here: start from the look already tuned in the original Liquid Dreams (sliders, Low motion,
+      // touch on/off). The original's own saved settings and looks are only read, never changed.
+      var old = readJson('liquidDreams.settings', null); saved = {};
+      if (old && typeof old === 'object') ['speed', 'movement', 'audio', 'bass', 'colorSpeed', 'brightness', 'detail', 'complexity', 'lowMotion', 'touch'].forEach(function (k) { if (k in old) saved[k] = old[k]; });
+    }
+    S = normalize(saved);
+    presets = readJson('ldx.presets', []); if (!Array.isArray(presets)) presets = [];
+    presets = presets.filter(function (q) { return q && typeof q === 'object'; }).map(function (q) { return { name: String(q.name || 'Saved look'), settings: normalize(q.settings) }; });
+    var pl = readJson('ldx.playAll', null) || {}, vis = pl.visual || {}, col = pl.color || {};
+    play = { visual: { on: vis.on === true, secs: PLAY_V.indexOf(+vis.secs) >= 0 ? +vis.secs : 30, due: 0 }, color: { on: col.on === true, secs: PLAY_C.indexOf(+col.secs) >= 0 ? +col.secs : 20, due: 0 } };
+  }
+  function saveSettings() { setPref('ldx.settings', JSON.stringify(S)); }
+  function savePlay() { setPref('ldx.playAll', JSON.stringify({ visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } })); }
+  // DRIVE CALM: while the box reports the vehicle moving, the picture goes soft by itself (slow, dimmer, no
+  // flashes or lightning bursts, touch effects off). It returns a few seconds after stopping. Without a
+  // speed reading nothing changes; Low motion remains available by hand.
+  var drive = { kmh: -1, calm: false, at: 0, still: 0, lost: 0 };
+  function low() { return S.lowMotion || drive.calm; }
+  function driveTick(now) {
+    if (now - drive.at < 1000) return; drive.at = now;
+    var k = -1; try { if (LDX._speed !== undefined) k = LDX._speed; else if (A && A.speedKmh) k = Number(A.speedKmh()); } catch (e) {}
+    drive.kmh = isFinite(k) ? k : -1;
+    if (drive.kmh > 8) { if (!drive.calm) { drive.calm = true; resetTouch(); if (panel) closePanel(); showToast('Drive calm', 'Softer while moving'); } drive.still = drive.lost = 0; }
+    else if (drive.calm) {
+      if (drive.kmh < 0) { drive.still = 0; if (!drive.lost) drive.lost = now; else if (now - drive.lost > 60000) drive.calm = false; }
+      else if (drive.kmh < 3) { drive.lost = 0; if (!drive.still) drive.still = now; else if (now - drive.still > 8000) drive.calm = false; }
+      else drive.still = drive.lost = 0;
+    }
+  }
 
   // ==================================================================
   // GL plumbing
@@ -484,15 +554,36 @@ void main(){
       ceil: 99, ceilUntil: 0, ceilBackoff: 30000, probing: false, fullRetryAt: 0, fullBackoff: 60000, downs: [], thermal: 0, thermalAt: 0, thermalCap: false,
       ring: new Float32Array(600), ringN: 0, ringI: 0, dropped: 0, drawn: 0, startedAt: 0, changes: 0, locked: false };
   }
+  // No set-up and no test to run: the first guess comes from the graphics chip's name and the RAM, every
+  // frame after that is measured, and what a world could hold is saved. A world not seen yet starts from
+  // what the others learned (shifted by how heavy it is). A different chip starts over by itself.
+  function gpuGuess() {
+    var r = String(glInfo.renderer || '').toLowerCase(), m;
+    if ((m = /adreno[^0-9]*(\d)\d\d/.exec(r))) return +m[1] >= 7 ? 8 : +m[1] === 6 ? 6 : +m[1] === 5 ? 4 : 2;
+    if ((m = /mali-g(\d+)/.exec(r))) return +m[1] >= 76 ? 6 : +m[1] >= 71 ? 5 : +m[1] >= 51 ? 3 : 2;
+    if (/mali-t[78]/.test(r)) return 2;
+    if (/mali|powervr|sgx|vivante|videocore/.test(r)) return 1;
+    if (/apple|nvidia|geforce|radeon|intel/.test(r)) return 7;
+    return caps.memGb >= 6 ? 5 : caps.memGb >= 4 ? 4 : 2;
+  }
   function govSave() {
     try {
       var all = readJson('ldx.perf', {}); if (all.gpu !== glInfo.renderer) all = { gpu: glInfo.renderer, worlds: {} };
-      all.worlds[WORLDS[D.world].id] = { mode: G.mode, level: G.level }; setPref('ldx.perf', JSON.stringify(all));
+      var w = WORLDS[D.world];
+      all.worlds[w.id] = { mode: G.mode, level: G.level };
+      all.base = G.level + w.cost - (G.mode === 'half' ? 3 : 0);
+      setPref('ldx.perf', JSON.stringify(all));
     } catch (e) {}
   }
   function govLoad(worldId) {
-    var all = readJson('ldx.perf', {}); var w = all && all.gpu === glInfo.renderer && all.worlds ? all.worlds[worldId] : null;
-    if (w && LEVELS[w.level]) { G.mode = w.mode === 'half' ? 'half' : 'full'; G.level = Math.min(caps.maxLevel, w.level); }
+    var all = readJson('ldx.perf', {}), same = all && all.gpu === glInfo.renderer, w = same && all.worlds ? all.worlds[worldId] : null, cost = 0;
+    WORLDS.forEach(function (x) { if (x.id === worldId) cost = x.cost; });
+    if (w && LEVELS[w.level]) { G.mode = w.mode === 'half' ? 'half' : 'full'; G.level = Math.min(caps.maxLevel, w.level); G.source = 'remembered'; }
+    else {
+      var base = (same && isFinite(all.base) ? all.base : gpuGuess()) - cost;
+      if (base >= FLOOR_FULL) { G.mode = 'full'; G.level = Math.min(caps.maxLevel, base); } else { G.mode = 'half'; G.level = clamp(base + 3, 0, caps.maxLevel); }
+      G.source = same && isFinite(all.base) ? 'learned from other worlds' : 'first guess from the chip';
+    }
     G.probing = false; G.goodRun = 0; govReset();
   }
   function govReset() { G.win = { n: 0, late: 0, sum: 0, skip: 20 }; G.stable = 0; }
@@ -543,7 +634,7 @@ void main(){
       if (G.probing) { G.probing = false; G.fullBackoff = 60000; }
       G.goodRun = (G.goodRun || 0) + 1;
       if (++G.stable >= 2) { G.stable = 0; govUp(now); }
-      if (G.winIndex % 5 === 0) govSave();
+      if (G.goodRun === 3 || G.winIndex % 10 === 0) { G.source = 'measured'; if (!D.benchmark) govSave(); }
     } else G.stable = 0;
   }
   function govStats() {
@@ -640,10 +731,10 @@ void main(){
   // ==================================================================
   var D = null;
   function newDirector() {
-    return { world: 0, prevWorld: -1, since: 0, xf: 1, xfDur: 3200, auto: pref('ldx.auto') !== '0', maxDwell: 90000, pending: null, pendingAt: 0,
+    return { world: 0, prevWorld: -1, since: 0, xf: 1, xfDur: 3200, maxDwell: 90000, pending: null, pendingAt: 0,
       pal: 'abyss', palC: null, T: 40 + Math.random() * 200, journey: Math.random(), seed: Math.random(), song: '', songSeed: 1, songAt: 0, songPoll: 0, songPick: 0,
       rnd: rng((Date.now() ^ 0x9e3779b9) >>> 0), bolts: [0, 0, 0, 0], boltA: [0, 2, 4, 5], sym: 6, symT: 6, spin: 0, spinDir: 1, spinE: 1, twist: 0, kickRot: 0,
-      sha: 0, shb: 0, morph: 1, morphAt: 0, touch: [0, 0, 0], touchOn: false, compileAt: 0, compileNext: 0, benchmark: null };
+      sha: 0, shb: 0, morph: 1, morphAt: 0, wave: null, grav: { x: 0, y: 0, held: false, s: 0, v: 0 }, hue: 0, hueT: 0, compileAt: 0, compileNext: 0, benchmark: null };
   }
   function pickPalette(w, avoid) {
     var list = WORLDS[w].pals, warmWant = mu.live ? sat(.25 + mu.feat.bass * .6 - mu.feat.bright * .3 + mu.feat.drive * .15) : D.rnd();
@@ -676,14 +767,15 @@ void main(){
     D.pending = null;
     if (i === D.world && D.benchmark) return true;
     if (G && D.since && !D.benchmark) govSave();
-    D.prevWorld = D.world; D.world = i; D.since = now; D.xf = instant ? 1 : 0; D.xfDur = dur || 3200;
+    D.prevWorld = D.world; D.world = i; D.since = now; D.xf = instant ? 1 : 0; D.xfDur = (dur || 3200) * (low() ? 1.6 : 1);
     D.seed = D.rnd(); D.maxDwell = (mu.live ? 70000 : 60000) + D.rnd() * 40000;
-    D.pal = pickPalette(i, D.pal);
+    if (!D.wave) D.pal = S.color === 'auto' ? pickPalette(i, D.pal) : S.color;
     if (!D.palC) D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
     var pt = WORLDS[i].particles;
     if (pt) { D.sha = D.shb = pt.shape < 0 ? Math.floor(D.rnd() * 5) : pt.shape; D.morph = 1; D.morphAt = now; }
     if (G && !D.benchmark) { govLoad(WORLDS[i].id); sizeScene(); }
-    try { setPref('ldx.world', WORLDS[i].id); } catch (e) {}
+    if (!D.benchmark && S.world !== WORLDS[i].id) { S.world = WORLDS[i].id; saveSettings(); }
+    play.visual.due = 0; if (ui) syncUi();
     return true;
   }
   function direct(now, dt) {
@@ -692,12 +784,16 @@ void main(){
     if (now > D.songPoll) {
       D.songPoll = now + 2000;
       var title = '';
-      try { if (LDX._song) title = LDX._song; else if (A && A.nowPlaying) { var np = JSON.parse(A.nowPlaying() || '{}'); title = np.title && np.title !== 'null' ? String(np.title) + '|' + String(np.artist || '') : ''; } } catch (e) {}
+      try { if (LDX._song) title = LDX._song; else if (A && A.nowPlaying) { var np = JSON.parse(A.nowPlaying() || '{}'); var tt = np.title && np.title !== 'null' ? String(np.title).trim() : '', ar = np.artist && np.artist !== 'null' ? String(np.artist).trim() : ''; title = tt ? tt + '|' + ar : ''; trackLabel(np.playing && tt ? tt + (ar ? ' — ' + ar : '') : ''); } } catch (e) {}
       if (title && title !== D.song) { var first = !D.song; D.song = title; D.songSeed = hashStr(title); D.songAt = now; D.songPick = now + 6000; D.journey = (D.songSeed % 1000) / 1000; }
     }
     if (D.xf < 1) D.xf = Math.min(1, D.xf + dt / D.xfDur);
     if (D.pending) { if (now - D.pending.at > 6000) D.pending = null; else goWorld(D.pending.to, now, D.pending.dur); }
-    else if (D.auto && D.xf >= 1 && !D.benchmark) {
+    else if (play.visual.on && !D.benchmark) {
+      // Visual Play All: every world in order on its own clock (it takes over from the music's choice)
+      if (!play.visual.due) play.visual.due = now + play.visual.secs * 1000; else if (now >= play.visual.due && D.xf >= 1) goWorld(D.world + 1, now, 2400);
+    }
+    else if (S.auto && D.xf >= 1 && !D.benchmark) {
       var barStart = !mu.live || (mu.frac < .12 && mu.beat % 4 === 0);
       if (D.songPick && now > D.songPick) { D.songPick = 0; if (dwell > 5000) goWorld(chooseWorld(), now, 2600); }
       else if (mu.dropHit && dwell > 20000) goWorld(chooseWorld(), now, 1300);
@@ -705,11 +801,13 @@ void main(){
       else if (D.sectionDue && (barStart || now - D.sectionDue > 2500)) { D.sectionDue = 0; goWorld(chooseWorld(), now, 2800); }
       else if (dwell > D.maxDwell && (barStart || dwell > D.maxDwell + 2500)) goWorld(chooseWorld(), now, mu.live ? 3200 : 4500);
     }
+    if (play.color.on && !D.benchmark) { if (!play.color.due) play.color.due = now + play.color.secs * 1000; else if (now >= play.color.due) { colorShift(true); play.color.due = now + play.color.secs * 1000; } } else play.color.due = 0;
     // time and colour flow with the music
+    var lo = low();
     var tempoK = mu.live ? clamp(Math.sqrt(mu.bpm / 120), .8, 1.3) : 1;
-    D.T += s * (mu.live ? (.45 + mu.energy * .9 + mu.mid * .3) * tempoK : .5);
-    D.journey += s * (.004 + mu.energy * .012 + mu.vocal * .006);
-    var tp = PALETTES[D.pal].c, k = 1 - Math.exp(-dt / 2200);
+    D.T += s * (mu.live ? (.45 + mu.energy * .9 + mu.mid * .3) * tempoK : .5) * S.speed * (lo ? .4 : 1) * (.6 + .4 * Math.min(1.5, S.movement));
+    D.journey += s * (.004 + mu.energy * .012 + mu.vocal * .006) * S.colorSpeed * (lo ? .4 : 1);
+    var tp = PALETTES[D.pal].c, k = 1 - Math.exp(-dt / (2200 / S.colorSpeed * (lo ? 1.6 : 1)));
     for (i = 0; i < 4; i++) for (var c = 0; c < 3; c++) D.palC[i][c] += (tp[i][c] - D.palC[i][c]) * k;
     // world-specific motion
     for (i = 0; i < 4; i++) D.bolts[i] *= Math.exp(-dt / 170);
@@ -729,7 +827,13 @@ void main(){
         D.sha = D.shb; D.shb = (D.shb + 1 + Math.floor(D.rnd() * 4)) % 5; D.morph = 0; D.morphAt = now;
       }
     }
-    D.touch[2] += ((D.touchOn ? 1 : 0) - D.touch[2]) * Math.min(1, dt / (D.touchOn ? 120 : 700));
+    // Gravity Point: a damped spring. Held, it pulls in hard; released, it overshoots outward and settles.
+    var g = D.grav, K = g.held ? 42 : 16, Dm = g.held ? 10 : 3.6;
+    g.v += (((g.held ? 1 : 0) - g.s) * K - g.v * Dm) * s; g.s = clamp(g.s + g.v * s, -.45, 1.15);
+    if (!g.held && Math.abs(g.s) < .002 && Math.abs(g.v) < .004) { g.s = 0; g.v = 0; }
+    D.hue += (D.hueT - D.hue) * Math.min(1, dt / (D.hueT > D.hue ? 900 : 1400));
+    if (D.wave) { D.wave.r += s * (lo ? .75 : 1.15); if (D.wave.r > D.wave.max) { var wq = D.wave.queued; D.wave = null; if (wq) startWave(wq.x, wq.y); } }
+    driveTick(now);
     // the other worlds compile quietly in the background, one at a time, never during a change
     if (D.xf >= 1 && now > D.compileAt && D.compileNext < WORLDS.length) {
       var P = worldProg(D.compileNext);
@@ -749,19 +853,25 @@ void main(){
   function setWorldUniforms(P, now, w, h) {
     var L = LEVELS[G.level], c = D.palC, pl = P.p;
     gl.uniform2f(U(P, 'R'), w, h); gl.uniform2f(U(P, 'KP'), mu.kp[0], mu.kp[1]);
-    gl.uniform1f(U(P, 'T'), D.T); gl.uniform1f(U(P, 'TR'), (now / 1000) % 3600); gl.uniform1f(U(P, 'Q'), L.q);
+    gl.uniform1f(U(P, 'T'), D.T); gl.uniform1f(U(P, 'TR'), (now / 1000) % 3600); gl.uniform1f(U(P, 'Q'), S.complexity < .6 ? Math.max(0, L.q - 1) : L.q);
     gl.uniform1f(U(P, 'XF'), D.xf); gl.uniform1f(U(P, 'KT'), Math.min(9, (now - mu.kickAt) / 1000));
-    gl.uniform1f(U(P, 'EV'), sat((now - D.since) / 60000)); gl.uniform1f(U(P, 'SEED'), D.seed);
-    gl.uniform4f(U(P, 'B1'), mu.bass, mu.lowmid, mu.mid, mu.high);
-    gl.uniform4f(U(P, 'B2'), mu.kick, mu.snare, mu.hat, mu.energy);
-    gl.uniform4f(U(P, 'B3'), mu.frac, mu.build, mu.drop, mu.vocal);
-    gl.uniform4f(U(P, 'B4'), mu.pushS, D.journey % 64, mu.air, mu.sub);
+    gl.uniform1f(U(P, 'EV'), sat((now - D.since) / 60000 * (.5 + .5 * S.complexity))); gl.uniform1f(U(P, 'SEED'), D.seed);
+    // sensitivity, bass response and fine detail shape what the picture hears; Low motion / Drive calm soften it
+    var lo = low(), re = S.audio * (lo ? .35 : 1), bk = re * S.bass, dk = re * (.4 + .6 * S.detail), m1 = Math.min;
+    gl.uniform4f(U(P, 'B1'), m1(1, mu.bass * bk), m1(1, mu.lowmid * re), m1(1, mu.mid * re), m1(1, mu.high * dk));
+    gl.uniform4f(U(P, 'B2'), m1(1, mu.kick * bk), m1(1, mu.snare * re), m1(1, mu.hat * dk), m1(1, mu.energy * re));
+    gl.uniform4f(U(P, 'B3'), mu.frac, mu.build * re, lo ? 0 : mu.drop, m1(1, mu.vocal * re));
+    gl.uniform4f(U(P, 'B4'), mu.pushS * (lo ? .3 : 1), D.journey % 64, m1(1, mu.air * dk), m1(1, mu.sub * bk));
     var id = WORLDS[D.world].id;
-    if (id === 'plasma') { gl.uniform4f(U(P, 'X1'), D.bolts[0], D.bolts[1], D.bolts[2], D.bolts[3]); gl.uniform4f(U(P, 'X2'), D.boltA[0], D.boltA[1], D.boltA[2], D.boltA[3]); }
+    var bz = lo ? .3 : re;
+    if (id === 'plasma') { gl.uniform4f(U(P, 'X1'), m1(1.2, D.bolts[0] * bz), m1(1.2, D.bolts[1] * bz), m1(1.2, D.bolts[2] * bz), m1(1.2, D.bolts[3] * bz)); gl.uniform4f(U(P, 'X2'), D.boltA[0], D.boltA[1], D.boltA[2], D.boltA[3]); }
     else if (id === 'hypnos') gl.uniform4f(U(P, 'X1'), D.sym, D.spin, D.twist, D.spinE);
     else gl.uniform4f(U(P, 'X1'), id === 'fractal' ? D.kickRot : mu.kickStr, 0, 0, 0);
-    gl.uniform3f(U(P, 'TP'), D.touch[0], D.touch[1], D.touch[2]);
-    gl.uniform3fv(U(P, 'P0'), c[0]); gl.uniform3fv(U(P, 'P1'), c[1]); gl.uniform3fv(U(P, 'P2'), c[2]); gl.uniform3fv(U(P, 'P3'), c[3]);
+    gl.uniform3f(U(P, 'TP'), D.grav.x, D.grav.y, 0); gl.uniform1f(U(P, 'GS'), D.grav.s); gl.uniform1f(U(P, 'MV'), S.movement * (lo ? .45 : 1));
+    var wv = D.wave, o = wv ? wv.from : c;
+    gl.uniform4f(U(P, 'CW'), wv ? wv.x : 0, wv ? wv.y : 0, wv ? wv.r : 0, wv ? 1 : 0);
+    gl.uniform3fv(U(P, 'PA0'), c[0]); gl.uniform3fv(U(P, 'PA1'), c[1]); gl.uniform3fv(U(P, 'PA2'), c[2]); gl.uniform3fv(U(P, 'PA3'), c[3]);
+    gl.uniform3fv(U(P, 'PB0'), o[0]); gl.uniform3fv(U(P, 'PB1'), o[1]); gl.uniform3fv(U(P, 'PB2'), o[2]); gl.uniform3fv(U(P, 'PB3'), o[3]);
   }
   function render(now) {
     var W = WORLDS[D.world], P = worldProg(D.world), L = LEVELS[G.level];
@@ -796,7 +906,8 @@ void main(){
     // 4. the screen
     var F = progs.final; useQuad(F); target(null);
     bindTex(F, 'src', 0, rtA.tex); bindTex(F, 'blm', 1, rtBloom1.tex);
-    gl.uniform2f(U(F, 'R'), cv.width, cv.height); gl.uniform1f(U(F, 'K'), mu.kick * .6 + mu.drop * .5);
+    gl.uniform2f(U(F, 'R'), cv.width, cv.height); gl.uniform1f(U(F, 'K'), low() ? 0 : Math.min(1, (mu.kick * .6 + mu.drop * .5) * S.audio));
+    gl.uniform1f(U(F, 'BRT'), S.brightness * (drive.calm ? .72 : 1)); gl.uniform1f(U(F, 'HUE'), D.hue * 1.4);
     gl.uniform1f(U(F, 'BLM'), bloomOn ? .55 + mu.energy * .2 : 0); gl.uniform1f(U(F, 'HQ'), L.q > 0 ? 1 : 0); gl.uniform1f(U(F, 'TR'), (now / 1000) % 61);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     var t = rtA; rtA = rtB; rtB = t; frames++;
@@ -824,7 +935,8 @@ void main(){
   }
 
   // ==================================================================
-  // BENCHMARK — runs every world for a few seconds and reports what this hardware really did
+  // DEVELOPER SPEED TEST — not part of normal use and has no button: the governor above does all tuning by
+  // itself. LDX.benchmark() runs every world at three fixed levels for diagnostics
   // ==================================================================
   var BENCH_LEVELS = [2, 5, 8];
   function benchStart(done, secs) {
@@ -868,61 +980,205 @@ void main(){
   }
 
   // ==================================================================
-  // UI — a small bar that appears on touch and fades away
+  // UI AND TOUCH — the original Liquid Dreams' dock, controls panel and gestures (same markup and styles)
   // ==================================================================
-  var statsOn = false, statsAt = 0, barTimer = 0, toastTimer = 0, tapStart = null;
-  var CSS = '.ldx-ui{position:absolute;inset:0;z-index:8;pointer-events:none;font-family:Roboto,"Segoe UI",system-ui,Arial,sans-serif;color:#eef1f8}' +
-    '.ldx-bar{position:absolute;left:50%;bottom:3.2vh;transform:translateX(-50%);display:flex;gap:10px;padding:8px;border-radius:999px;background:rgba(8,10,18,.55);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(8px);pointer-events:auto;transition:opacity .5s}' +
-    '.ldx-bar.ldx-off{opacity:0;pointer-events:none}' +
-    '.ldx-bar button{min-height:46px;min-width:46px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#eef1f8;font:500 clamp(12px,1vw,15px) inherit;letter-spacing:.04em}' +
-    '.ldx-bar button:active{background:rgba(255,255,255,.16)}.ldx-bar button.on{border-color:rgba(170,215,255,.55);background:rgba(150,200,255,.14)}' +
-    '.ldx-toast{position:absolute;left:50%;top:6vh;transform:translateX(-50%);text-align:center;transition:opacity .8s;opacity:0;text-shadow:0 2px 18px rgba(0,0,0,.7)}' +
-    '.ldx-toast b{display:block;font-weight:300;font-size:clamp(20px,2.2vw,34px);letter-spacing:.14em;text-transform:uppercase}.ldx-toast small{display:block;margin-top:6px;opacity:.7;font-size:clamp(11px,.9vw,14px);letter-spacing:.06em}' +
-    '.ldx-tag{position:absolute;right:2vw;bottom:2.4vh;font-size:clamp(9px,.7vw,11px);letter-spacing:.22em;opacity:.38;transition:opacity .5s}' +
-    '.ldx-stats{position:absolute;left:1.4vw;top:2vh;white-space:pre;font:clamp(10px,.82vw,13px)/1.5 monospace;background:rgba(0,0,0,.62);padding:10px 14px;border-radius:10px;display:none;max-width:70vw;overflow:hidden}';
+  var statsOn = false, statsAt = 0, idleTimer = 0, toastTimer = 0, panel = null, clean = false, gestures = {}, pointers = 0;
+  var ICONS = {
+    exit: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"/><path d="M9.5 12H20"/><path d="M4 4.5v15"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+    controls: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>'
+  };
+  var CSS = '.ldx-stats{position:absolute;left:1.4vw;top:2vh;white-space:pre;font:clamp(10px,.82vw,13px)/1.5 monospace;background:rgba(0,0,0,.62);padding:10px 14px;border-radius:10px;display:none;max-width:70vw;overflow:hidden;pointer-events:none;color:#eef1f8}';
+  function cssCol(c) { return 'rgb(' + c.map(function (v) { return Math.round(Math.min(1, v) * 255); }).join(',') + ')'; }
+  function swatch(id) { var c = PALETTES[id].c; return 'linear-gradient(135deg,' + cssCol(c[1]) + ' 0%,' + cssCol(c[2]) + ' 55%,' + cssCol(c[3]) + ' 100%)'; }
+  function slider(key, label) { var r = RANGES[key]; return '<label class="ld-slider"><span>' + label + '</span><output data-out="' + key + '"></output><input type="range" min="' + r[0] + '" max="' + r[1] + '" step=".05" data-setting="' + key + '"></label>'; }
+  function colorName() { return S.color === 'auto' ? 'Auto · ' + PALETTES[D.pal].name : PALETTES[S.color].name; }
   function buildUi() {
     if (!document.getElementById('ldx-style')) { var st = document.createElement('style'); st.id = 'ldx-style'; st.textContent = CSS; document.head.appendChild(st); }
-    ui = document.createElement('div'); ui.className = 'ldx-ui';
-    ui.innerHTML = '<div class="ldx-tag">LIQUID DREAMS X · EXPERIMENTAL</div><div class="ldx-toast"><b></b><small></small></div><div class="ldx-stats"></div>' +
-      '<div class="ldx-bar ldx-off"><button data-a="next">Next world</button><button data-a="auto">Auto</button><button data-a="stats">Stats</button><button data-a="bench">Speed test</button></div>';
+    ui = document.createElement('div'); ui.className = 'ld-ui ldx-ui';
+    ui.innerHTML =
+      '<div class="ld-toast" aria-live="polite"></div><div class="ldx-stats"></div>' +
+      '<nav class="ld-dock" aria-label="Liquid Dreams X">' +
+      '<button class="ld-exit" type="button" data-action="exit" aria-label="Exit Liquid Dreams X">' + ICONS.exit + '<span>Exit</span></button>' +
+      '<div class="ld-dock-mid">' +
+      '<button class="ld-next" type="button" data-action="next" aria-label="Next world"><span class="ld-k">World</span><b data-envname></b>' + ICONS.next + '</button>' +
+      '<button class="ld-shift" type="button" data-action="shift" aria-label="Color Shift: next palette"><i class="ld-shift-sw" data-shiftsw></i><span class="ld-k">Color Shift</span><b data-palname></b></button>' +
+      '</div>' +
+      '<button class="ld-ctl" type="button" data-action="controls" aria-label="Show Liquid Dreams X controls">' + ICONS.controls + '<span>Controls</span></button>' +
+      '</nav>' +
+      '<section class="ld-panel ld-hidden" aria-label="Liquid Dreams X controls">' +
+      '<header><div><b>Liquid Dreams X</b><small data-now></small></div><button class="ld-x" type="button" data-action="close" aria-label="Close controls">×</button></header>' +
+      '<div class="ld-title">World</div><div class="ld-envs">' + WORLDS.map(function (w) {
+        return '<button type="button" data-env="' + w.id + '"><span class="ld-sw" style="background:' + swatch(w.pals[0]) + '"></span><b>' + w.name + '</b><small>' + w.tag + '</small></button>';
+      }).join('') + '</div>' +
+      '<div class="ld-title">Colour</div><div class="ld-colors">' +
+      '<button type="button" data-color="auto"><span class="ld-dot ld-dot-sig"></span>Auto (follows the music)</button>' +
+      PAL_ORDER.map(function (k) { return '<button type="button" data-color="' + k + '"><span class="ld-dot" style="background:' + swatch(k) + '"></span>' + PALETTES[k].name + '</button>'; }).join('') + '</div>' +
+      '<div class="ld-title">Play All</div><div class="ld-play">' +
+      '<div class="ld-play-row" data-play-row="visual"><button type="button" class="ld-play-sw" data-play="visual" aria-pressed="false"></button><span class="ld-play-k">Visual Play All<small>All seven worlds, in order</small></span><div class="ld-play-secs">' +
+      PLAY_V.map(function (n) { return '<button type="button" data-play-secs="visual:' + n + '">' + (n < 60 ? n + 's' : '1 min') + '</button>'; }).join('') + '</div></div>' +
+      '<div class="ld-play-row" data-play-row="color"><button type="button" class="ld-play-sw" data-play="color" aria-pressed="false"></button><span class="ld-play-k">Colour Play All<small>Every palette, world stays</small></span><div class="ld-play-secs">' +
+      PLAY_C.map(function (n) { return '<button type="button" data-play-secs="color:' + n + '">' + n + 's</button>'; }).join('') + '</div></div></div>' +
+      '<div class="ld-quick"><button type="button" data-action="auto">Music picks</button><button type="button" data-action="lowmotion">Low motion</button><button type="button" data-action="shuffle">Shuffle</button></div>' +
+      '<div class="ld-quick" style="margin-top:6px"><button type="button" data-action="clean">Clean screen</button><button type="button" data-action="stats">Stats</button><button type="button" data-action="reset">Defaults</button></div>' +
+      '<details class="ld-group" open><summary>Motion</summary>' + slider('speed', 'Animation speed') + slider('movement', 'Movement intensity') + slider('colorSpeed', 'Colour transition speed') + '</details>' +
+      '<details class="ld-group"><summary>Sound</summary>' + slider('audio', 'Audio sensitivity') + slider('bass', 'Bass response') + '</details>' +
+      '<details class="ld-group"><summary>Look</summary>' + slider('brightness', 'Brightness') + slider('detail', 'Fine detail') + slider('complexity', 'Visual complexity') + '</details>' +
+      '<details class="ld-group"><summary>Touch &amp; saved looks</summary>' +
+      '<div class="ld-drive"><button type="button" data-action="touch"></button><span>Tap: a new colour spreads from your finger. Press and hold, then drag: Gravity Point. Two fingers: shift hue. Touch effects pause by themselves while the vehicle is moving.</span></div>' +
+      '<div class="ld-save"><input data-name maxlength="24" placeholder="Name this look"><button type="button" data-action="save">Save</button></div>' +
+      '<div class="ld-presets"></div></details>' +
+      '<button class="ld-return" type="button" data-action="exit">Return to Nexus</button></section><div class="ld-track" aria-live="polite"></div>';
     layer.appendChild(ui);
-    ui.querySelector('.ldx-bar').addEventListener('click', onBar);
-    syncUi(); showBar();
+    panel = ui.querySelector('.ld-panel');
+    ui.addEventListener('click', onClick); ui.addEventListener('change', onChange); ui.addEventListener('input', onInput);
+    presetList(); syncUi(); wake();
   }
-  function syncUi() { if (!ui) return; ui.querySelector('[data-a=auto]').className = D.auto ? 'on' : ''; ui.querySelector('[data-a=auto]').textContent = D.auto ? 'Auto: on' : 'Auto: off'; ui.querySelector('[data-a=stats]').className = statsOn ? 'on' : ''; }
-  function chrome(on) { var x = document.getElementById('xpClose'), t = ui && ui.querySelector('.ldx-tag'); if (x) { x.style.transition = 'opacity .5s'; x.style.opacity = on ? '' : '0'; x.style.pointerEvents = on ? '' : 'none'; } if (t) t.style.opacity = on ? '' : '0'; }
-  function showBar() { var b = ui.querySelector('.ldx-bar'); b.classList.remove('ldx-off'); chrome(true); clearTimeout(barTimer); barTimer = setTimeout(function () { if (ui) { b.classList.add('ldx-off'); chrome(false); } }, 4500); }
-  function toast(a, b2) { var t = ui.querySelector('.ldx-toast'); t.querySelector('b').textContent = a; t.querySelector('small').textContent = b2 || ''; t.style.opacity = '1'; clearTimeout(toastTimer); toastTimer = setTimeout(function () { if (ui) t.style.opacity = '0'; }, 2600); }
-  function onBar(e) {
-    var a = e.target && e.target.getAttribute('data-a'); if (!a) return; e.stopPropagation(); showBar();
-    var now = performance.now();
-    if (a === 'next' && !D.benchmark) { var n = (D.world + 1) % WORLDS.length; goWorld(n, now, 2200); toast(WORLDS[n].name, WORLDS[n].tag); }
-    else if (a === 'auto') { D.auto = !D.auto; setPref('ldx.auto', D.auto ? '1' : '0'); toast(D.auto ? 'Auto' : 'Manual', D.auto ? 'The music chooses the world' : 'Stays on this world'); }
-    else if (a === 'stats') { statsOn = !statsOn; ui.querySelector('.ldx-stats').style.display = statsOn ? 'block' : 'none'; paintStats(); }
-    else if (a === 'bench' && !D.benchmark) {
-      statsOn = true; ui.querySelector('.ldx-stats').style.display = 'block'; toast('Speed test', 'About one minute. Leave the screen alone.');
-      clearTimeout(barTimer); ui.querySelector('.ldx-bar').classList.add('ldx-off');
-      benchStart(function () { paintStats(); toast('Speed test done', 'Take a photo of the numbers on the left'); });
+  function presetList() {
+    var box = ui.querySelector('.ld-presets'); box.innerHTML = '';
+    if (!presets.length) { box.innerHTML = '<small class="ld-empty">No saved looks yet</small>'; return; }
+    presets.forEach(function (q, i) {
+      var row = document.createElement('div'); row.className = 'ld-preset';
+      var load = document.createElement('button'); load.type = 'button'; load.dataset.load = String(i); load.textContent = q.name;
+      var del = document.createElement('button'); del.type = 'button'; del.dataset.delete = String(i); del.textContent = '×'; del.setAttribute('aria-label', 'Delete ' + q.name);
+      row.appendChild(load); row.appendChild(del); box.appendChild(row);
+    });
+  }
+  function syncUi() {
+    if (!ui) return;
+    var w = WORLDS[D.world];
+    ui.querySelectorAll('[data-setting]').forEach(function (el) { el.value = S[el.dataset.setting]; });
+    ui.querySelectorAll('[data-out]').forEach(function (el) { el.textContent = Math.round(S[el.dataset.out] * 100) + '%'; });
+    ui.querySelectorAll('[data-env]').forEach(function (el) { var on = el.dataset.env === w.id; el.classList.toggle('selected', on); el.setAttribute('aria-pressed', on); });
+    ui.querySelectorAll('[data-color]').forEach(function (el) { var on = el.dataset.color === S.color; el.classList.toggle('selected', on); el.setAttribute('aria-pressed', on); });
+    ui.querySelector('[data-action="lowmotion"]').classList.toggle('selected', S.lowMotion);
+    ui.querySelector('[data-action="auto"]').classList.toggle('selected', S.auto);
+    ui.querySelector('[data-action="stats"]').classList.toggle('selected', statsOn);
+    var tb = ui.querySelector('[data-action="touch"]'); tb.textContent = S.touch ? 'Touch effects: On' : 'Touch effects: Off'; tb.classList.toggle('selected', S.touch);
+    ui.querySelector('[data-now]').textContent = w.name + ' · ' + colorName();
+    ui.querySelector('[data-envname]').textContent = w.name;
+    ui.querySelector('[data-palname]').textContent = colorName();
+    ui.querySelector('[data-shiftsw]').style.background = swatch(D.pal);
+    ['visual', 'color'].forEach(function (k) {
+      var sw = ui.querySelector('[data-play="' + k + '"]'); sw.textContent = play[k].on ? 'On' : 'Off'; sw.classList.toggle('selected', play[k].on); sw.setAttribute('aria-pressed', play[k].on);
+      ui.querySelectorAll('[data-play-secs^="' + k + ':"]').forEach(function (el) { el.classList.toggle('selected', +el.dataset.playSecs.split(':')[1] === play[k].secs); });
+    });
+  }
+  function wake() { if (!ui) return; ui.classList.remove('ld-idle'); clearTimeout(idleTimer); idleTimer = setTimeout(function () { if (alive && ui) ui.classList.add('ld-idle'); }, 5000); }
+  function showToast(main, sub) {
+    if (!ui) return; var t = ui.querySelector('.ld-toast'); t.innerHTML = ''; var b = document.createElement('b'); b.textContent = main; t.appendChild(b);
+    if (sub) { var sm = document.createElement('small'); sm.textContent = sub; t.appendChild(sm); }
+    t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { if (ui) t.classList.remove('on'); }, 1800);
+  }
+  function openPanel() { clean = false; ui.classList.remove('ld-clean'); panel.classList.remove('ld-hidden'); wake(); }
+  function closePanel() { panel.classList.add('ld-hidden'); wake(); }
+  function conceal() { clean = true; ui.classList.add('ld-clean'); panel.classList.add('ld-hidden'); ui.classList.add('ld-idle'); clearTimeout(idleTimer); }
+  function setColor(key, quiet) {
+    S.color = key; D.wave = null;
+    if (key !== 'auto') D.pal = key; else D.pal = pickPalette(D.world, D.pal);
+    saveSettings(); syncUi(); if (!quiet) showToast(PALETTES[D.pal].name, key === 'auto' ? 'Colour follows the music' : 'Color Shift');
+  }
+  // COLOR SHIFT: the next palette; the world stays as it is
+  function colorShift(fromPlay) { var i = PAL_ORDER.indexOf(D.pal); setColor(PAL_ORDER[(i + 1) % PAL_ORDER.length], false); if (!fromPlay) play.color.due = 0; }
+  function nextWorld() { if (D.benchmark) return; var n = (D.world + 1) % WORLDS.length; goWorld(n, performance.now(), 2200); showToast(WORLDS[n].name, WORLDS[n].tag); }
+  function shuffle() {
+    var n; do { n = Math.floor(Math.random() * WORLDS.length); } while (n === D.world);
+    S.color = PAL_ORDER[Math.floor(Math.random() * PAL_ORDER.length)]; D.pal = S.color; D.wave = null;
+    goWorld(n, performance.now(), 2200); saveSettings(); syncUi(); showToast(WORLDS[n].name, PALETTES[S.color].name);
+  }
+  function applySettings(next) {
+    S = normalize(next); D.wave = null;
+    if (S.color !== 'auto') D.pal = S.color;
+    var wi = worldIndex(S.world); if (wi !== D.world) goWorld(wi, performance.now(), 2200);
+    play.visual.due = play.color.due = 0; saveSettings(); syncUi();
+  }
+  function onClick(e) {
+    var t = e.target.closest('button'); if (!t) return; e.stopPropagation(); wake();
+    var d = t.dataset;
+    if (d.env) { var wi = worldIndex(d.env); if (wi !== D.world) { goWorld(wi, performance.now(), 2200); showToast(WORLDS[wi].name, WORLDS[wi].tag); } return; }
+    if (d.color) { setColor(d.color, false); play.color.due = 0; return; }
+    if (d.play) { var pk = d.play; play[pk].on = !play[pk].on; play[pk].due = 0; savePlay(); syncUi(); showToast(pk === 'visual' ? 'Visual Play All' : 'Colour Play All', play[pk].on ? 'On · every ' + (play[pk].secs < 60 ? play[pk].secs + ' seconds' : '1 minute') : 'Off'); return; }
+    if (d.playSecs) { var parts = d.playSecs.split(':'); play[parts[0]].secs = +parts[1]; play[parts[0]].due = 0; savePlay(); syncUi(); return; }
+    if (d.load !== undefined) { var q = presets[+d.load]; if (q) { applySettings(q.settings); showToast(q.name, 'Saved look'); } return; }
+    if (d.delete !== undefined) { presets.splice(+d.delete, 1); setPref('ldx.presets', JSON.stringify(presets)); presetList(); return; }
+    switch (d.action) {
+      case 'next': nextWorld(); break;
+      case 'shift': colorShift(false); break;
+      case 'controls': if (panel.classList.contains('ld-hidden')) openPanel(); else closePanel(); break;
+      case 'close': closePanel(); break;
+      case 'exit': var x = document.getElementById('xpClose'); if (x) x.click(); if (alive && LDX._exit) LDX._exit(); break;
+      case 'shuffle': shuffle(); break;
+      case 'clean': conceal(); break;
+      case 'auto': S.auto = !S.auto; saveSettings(); syncUi(); showToast(S.auto ? 'Music picks: On' : 'Music picks: Off', S.auto ? 'The music chooses the world' : 'Stays on this world'); break;
+      case 'lowmotion': S.lowMotion = !S.lowMotion; saveSettings(); syncUi(); break;
+      case 'touch': S.touch = !S.touch; if (!S.touch) resetTouch(); saveSettings(); syncUi(); break;
+      case 'stats': statsOn = !statsOn; ui.querySelector('.ldx-stats').style.display = statsOn ? 'block' : 'none'; paintStats(); syncUi(); break;
+      case 'reset': applySettings({ world: S.world }); showToast('Defaults', 'Settings restored'); break;
+      case 'save':
+        var name = (ui.querySelector('[data-name]').value || '').trim();
+        if (name) { presets.unshift({ name: name, settings: Object.assign({}, S, { color: S.color === 'auto' ? D.pal : S.color }) }); presets = presets.slice(0, 12); setPref('ldx.presets', JSON.stringify(presets)); ui.querySelector('[data-name]').value = ''; presetList(); showToast(name, 'Look saved'); }
+        break;
     }
-    syncUi();
   }
+  function onChange(e) { var el = e.target; if (!el.dataset.setting) return; S[el.dataset.setting] = parseFloat(el.value); S = normalize(S); syncUi(); saveSettings(); }
+  function onInput(e) { var el = e.target; if (!el.dataset.setting || el.type !== 'range') return; S[el.dataset.setting] = parseFloat(el.value); syncUi(); }
   function paintStats() {
     if (!ui || !statsOn) return;
     var st = govStats(), L = LEVELS[G.level], lines = [];
-    lines.push('LIQUID DREAMS X  ' + WORLDS[D.world].name + (D.benchmark ? '   [speed test ' + Math.min(WORLDS.length, D.benchmark.i + 1) + '/' + WORLDS.length + ']' : ''));
+    lines.push('LIQUID DREAMS X  ' + WORLDS[D.world].name);
     lines.push('fps ' + st.fps.toFixed(1) + '   slowest 1% ' + st.low1.toFixed(1) + '   missed ' + G.dropped);
-    lines.push('pace ' + (G.mode === 'full' ? 'every refresh' : 'half rate') + ' (refresh ' + (1000 / G.vs).toFixed(0) + ' Hz)   level ' + G.level + '/' + caps.maxLevel + (G.thermalCap ? '   HEAT LIMIT' : ''));
+    lines.push('pace ' + (G.mode === 'full' ? 'every refresh' : 'half rate') + ' (refresh ' + (1000 / G.vs).toFixed(0) + ' Hz)   level ' + G.level + '/' + caps.maxLevel + '  auto: ' + (G.source || '') + (G.thermalCap ? '   HEAT LIMIT' : ''));
     lines.push('picture ' + sceneW + 'x' + sceneH + ' -> screen ' + cv.width + 'x' + cv.height + '   detail ' + L.q + '   glow ' + (L.bloom ? 'on' : 'off'));
     lines.push('gpu ' + (glInfo.renderer || '?')); lines.push('gl ' + (glInfo.version || '?') + '   max texture ' + glInfo.maxTex + '   memory ' + caps.memGb + ' GB' + (A && A.thermalStatus ? '   heat ' + G.thermal : ''));
     lines.push('music ' + (mu.live ? 'live  ' + mu.bpm.toFixed(0) + ' bpm' : 'none') + '   bass ' + mu.feat.bass.toFixed(2) + ' bright ' + mu.feat.bright.toFixed(2) + ' drive ' + mu.feat.drive.toFixed(2) + ' voice ' + mu.feat.vocal.toFixed(2));
-    var B = LDX.lastBenchmark || (D.benchmark ? { results: D.benchmark.out } : null);
-    if (B && B.results.length) { lines.push(''); lines.push('SPEED TEST   fps / slowest 1%   at low, medium and high picture quality'); B.results.forEach(function (r) { lines.push((r.world + '          ').slice(0, 10) + (r.error ? r.error : r.levels.map(function (l) { return 'L' + l.level + ' ' + l.scene[1] + 'p ' + l.fps + '/' + l.low1; }).join('   '))); }); }
+    lines.push('vehicle ' + (drive.kmh < 0 ? 'speed unknown' : drive.kmh.toFixed(0) + ' km/h') + (drive.calm ? '   DRIVE CALM' : ''));
     ui.querySelector('.ldx-stats').textContent = lines.join('\n');
   }
-  function uvOf(e) { var r = cv.getBoundingClientRect(); return [((e.clientX - r.left) / r.width - .5) * (r.width / r.height), .5 - (e.clientY - r.top) / r.height]; }
-  function pDown(e) { if (e.target !== cv) return; var u = uvOf(e); D.touch[0] = u[0]; D.touch[1] = u[1]; D.touchOn = true; tapStart = { t: performance.now(), x: e.clientX, y: e.clientY }; }
-  function pMove(e) { if (!D.touchOn) return; var u = uvOf(e); D.touch[0] = u[0]; D.touch[1] = u[1]; }
-  function pUp(e) { D.touchOn = false; if (tapStart && performance.now() - tapStart.t < 350 && Math.abs(e.clientX - tapStart.x) + Math.abs(e.clientY - tapStart.y) < 24) showBar(); tapStart = null; }
+  // TOUCH. Tap: a new palette spreads from the exact point. Press and hold (or drag): Gravity Point follows
+  // the finger and springs back on release. Two fingers: hue shift. All of it pauses in Drive calm.
+  function uvOf(e) { var r = layer.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height); return [(clamp((e.clientX - r.left) / w, 0, 1) - .5) * (w / h), .5 - clamp((e.clientY - r.top) / h, 0, 1)]; }
+  function resetTouch() { Object.keys(gestures).forEach(function (k) { clearTimeout(gestures[k].timer); }); gestures = {}; pointers = 0; if (D) { D.hueT = 0; D.grav.held = false; } }
+  function startWave(x, y) {
+    if (D.wave) { D.wave.queued = { x: x, y: y }; return; }
+    var options = PAL_ORDER.filter(function (k) { return k !== D.pal; }), key = options[Math.floor(Math.random() * options.length)];
+    var asp = cv.width / Math.max(1, cv.height), far = Math.max(Math.hypot(asp / 2 + Math.abs(x), .5 + Math.abs(y)), .3);
+    D.wave = { x: x, y: y, r: 0, max: far + .2, from: D.palC.map(function (c) { return c.slice(); }), key: key, queued: null };
+    D.pal = key; D.palC = PALETTES[key].c.map(function (c) { return c.slice(); });
+    // with Colour on Auto a tap is a moment (the music picks again at the next world); with a chosen colour it becomes the choice
+    if (S.color !== 'auto') { S.color = key; saveSettings(); }
+    play.color.due = 0; syncUi(); showToast('COLOUR', PALETTES[key].name);
+  }
+  function startGravity(g) { g.grav = true; D.grav.held = true; D.grav.x = g.last[0]; D.grav.y = g.last[1]; }
+  function pDown(e) {
+    if (!alive || !ui || ui.contains(e.target)) return;
+    wake();
+    if (clean) { clean = false; ui.classList.remove('ld-clean'); }
+    if (!S.touch || drive.calm) return;
+    e.preventDefault();
+    var u = uvOf(e), id = e.pointerId, g = { start: u, last: u, multi: false, grav: false, timer: 0 };
+    gestures[id] = g; pointers++;
+    if (pointers >= 2) { Object.keys(gestures).forEach(function (k) { var o = gestures[k]; o.multi = true; clearTimeout(o.timer); }); D.hueT = 1; D.grav.held = false; }
+    else g.timer = setTimeout(function () { if (gestures[id] === g && !g.multi) startGravity(g); }, 170);
+    try { layer.setPointerCapture(id); } catch (_e) {}
+  }
+  function pMove(e) {
+    var g = gestures[e.pointerId]; if (!g || !S.touch) return;
+    e.preventDefault(); var u = uvOf(e); g.last = u;
+    if (pointers > 1 || g.multi) { D.hueT = 1; return; }
+    if (!g.grav && Math.hypot(u[0] - g.start[0], u[1] - g.start[1]) > .03) { clearTimeout(g.timer); startGravity(g); }
+    if (g.grav) { D.grav.x = u[0]; D.grav.y = u[1]; }
+  }
+  function pEnd(e, cancelled) {
+    var g = gestures[e.pointerId]; if (!g) return;
+    clearTimeout(g.timer); delete gestures[e.pointerId]; pointers = Math.max(0, pointers - 1);
+    if (g.multi) { D.hueT = pointers > 1 ? 1 : 0; return; }
+    if (g.grav) { D.grav.held = false; return; }
+    if (!cancelled) startWave(g.start[0], g.start[1]);
+  }
+  function pUp(e) { pEnd(e, false); }
+  function pCancel(e) { pEnd(e, true); }
+  // the playing song, shown quietly above the dock (the same label the original has)
+  function trackLabel(title) { if (ui) ui.querySelector('.ld-track').textContent = title || ''; }
 
   // ==================================================================
   // START / STOP
@@ -942,6 +1198,7 @@ void main(){
     caps.particles = mem >= 6 ? 48000 : mem >= 4 ? 28000 : 16000;
     caps.maxLevel = 9;
   }
+  function onVisible() { try { if (A && A.motionWatch) A.motionWatch(!document.hidden && alive); } catch (e) {} }
   function onLost(e) { e.preventDefault(); cancelAnimationFrame(raf); LDX.contextLost = (LDX.contextLost || 0) + 1; }
   function onRestored() { if (!alive) return; try { teardownGl(true); setupGl(); lastRaf = lastDraw = performance.now(); raf = requestAnimationFrame(frame); } catch (e) {} }
   function setupGl() {
@@ -984,20 +1241,25 @@ void main(){
     layer.appendChild(cv);
     try { gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' }) || cv.getContext('experimental-webgl'); } catch (e) { gl = null; }
     if (!gl) { layer.removeChild(cv); cv = null; return false; }
+    loadSettings(); drive = { kmh: -1, calm: false, at: 0, still: 0, lost: 0 };
     mu = newMusic(); D = newDirector(); G = newGovernor();
-    probe(); G.level = caps.memGb >= 4 ? 4 : 2; setupGl();
+    probe(); G.level = clamp(gpuGuess(), 0, caps.maxLevel); setupGl();
     if (LDX.errors.length) { LDX.stop(); return false; }
     alive = true;
     if (MU) { try { MU.musicReset(); } catch (e) {} }
     try { if (A) { if (A.meterDetail) A.meterDetail(true); A.meter(true); } } catch (e) {}
     tap();
-    var want = pref('ldx.world'), wi = 0; WORLDS.forEach(function (w, i) { if (w.id === want) wi = i; });
+    var wi = Math.max(0, worldIndex(S.world));
     var now = performance.now();
-    D.world = wi; D.since = now; D.pal = pickPalette(wi, ''); D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
+    D.world = wi; D.since = now; D.pal = S.color === 'auto' ? pickPalette(wi, '') : S.color; D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
     var pt = WORLDS[wi].particles; if (pt) { D.sha = D.shb = pt.shape < 0 ? 0 : pt.shape; }
     govLoad(WORLDS[wi].id); sizeScene(); worldProg(wi);
+    // the original's styles are scoped to this class: sharing it gives X the same dock, panel and toast
+    layer.classList.add('liquid-dreams'); var xb0 = document.getElementById('xpClose'); if (xb0) xb0.style.display = 'none';
     buildUi();
-    cv.addEventListener('pointerdown', pDown); cv.addEventListener('pointermove', pMove); cv.addEventListener('pointerup', pUp); cv.addEventListener('pointercancel', pUp);
+    layer.addEventListener('pointerdown', pDown); layer.addEventListener('pointermove', pMove); layer.addEventListener('pointerup', pUp); layer.addEventListener('pointercancel', pCancel);
+    document.addEventListener('visibilitychange', onVisible);
+    try { if (A && A.motionWatch) A.motionWatch(true); } catch (e) {}
     cv.addEventListener('webglcontextlost', onLost); cv.addEventListener('webglcontextrestored', onRestored);
     window.addEventListener('resize', sizeCanvas);
     lastRaf = lastDraw = now; G.startedAt = now;
@@ -1007,34 +1269,40 @@ void main(){
   LDX.stop = function () {
     if (alive && G && D && !D.benchmark) govSave();
     alive = false; cancelAnimationFrame(raf);
-    clearTimeout(barTimer); clearTimeout(toastTimer);
+    clearTimeout(toastTimer);
     untap();
     window.removeEventListener('resize', sizeCanvas);
-    if (cv) { cv.removeEventListener('pointerdown', pDown); cv.removeEventListener('pointermove', pMove); cv.removeEventListener('pointerup', pUp); cv.removeEventListener('pointercancel', pUp); cv.removeEventListener('webglcontextlost', onLost); cv.removeEventListener('webglcontextrestored', onRestored); }
+    if (layer) { layer.removeEventListener('pointerdown', pDown); layer.removeEventListener('pointermove', pMove); layer.removeEventListener('pointerup', pUp); layer.removeEventListener('pointercancel', pCancel); layer.classList.remove('liquid-dreams'); }
+    document.removeEventListener('visibilitychange', onVisible);
+    try { if (A && A.motionWatch) A.motionWatch(false); } catch (e) {}
+    resetTouch(); clearTimeout(idleTimer);
+    if (ui) { ui.removeEventListener('click', onClick); ui.removeEventListener('change', onChange); ui.removeEventListener('input', onInput); }
+    if (cv) { cv.removeEventListener('webglcontextlost', onLost); cv.removeEventListener('webglcontextrestored', onRestored); }
     teardownGl(false);
     if (cv && cv.parentNode) cv.parentNode.removeChild(cv);
-    chrome(true); var xb = document.getElementById('xpClose'); if (xb) xb.style.transition = '';
+    var xb = document.getElementById('xpClose'); if (xb) xb.style.display = '';
     if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
-    cv = gl = ui = null; statsOn = false;
+    cv = gl = ui = panel = null; statsOn = false; clean = false;
   };
   LDX.running = function () { return alive; };
   LDX.debug = function () {
     if (!alive) return { alive: false };
     var st = govStats();
-    return { alive: true, world: WORLDS[D.world].id, prevWorld: D.prevWorld >= 0 ? WORLDS[D.prevWorld].id : null, xf: D.xf, palette: D.pal, auto: D.auto, frames: frames, song: D.song,
-      perf: { fps: st.fps, low1: st.low1, mode: G.mode, level: G.level, scene: [sceneW, sceneH], canvas: [cv.width, cv.height], dropped: G.dropped, refreshHz: 1000 / G.vs, thermal: G.thermal, thermalCap: G.thermalCap, changes: G.changes, bloom: bloomOn },
+    return { alive: true, world: WORLDS[D.world].id, prevWorld: D.prevWorld >= 0 ? WORLDS[D.prevWorld].id : null, xf: D.xf, palette: D.pal, auto: S.auto, frames: frames, settings: JSON.parse(JSON.stringify(S)), play: { visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } }, presets: presets.length,
+      touch: { wave: D.wave ? { r: D.wave.r, key: D.wave.key } : null, gravity: D.grav.s, held: D.grav.held, hue: D.hue }, drive: { kmh: drive.kmh, calm: drive.calm }, panelOpen: !!(panel && !panel.classList.contains('ld-hidden')), clean: clean, song: D.song,
+      perf: { fps: st.fps, low1: st.low1, mode: G.mode, level: G.level, source: G.source, guess: gpuGuess(), scene: [sceneW, sceneH], canvas: [cv.width, cv.height], dropped: G.dropped, refreshHz: 1000 / G.vs, thermal: G.thermal, thermalCap: G.thermalCap, changes: G.changes, bloom: bloomOn },
       gl: glInfo, caps: { maxCanvas: caps.maxCanvas, particles: caps.particles, memGb: caps.memGb },
       music: { live: mu.live, bass: mu.bass, mid: mu.mid, high: mu.high, kick: mu.kick, snare: mu.snare, hat: mu.hat, energy: mu.energy, vocal: mu.vocal, bpm: mu.bpm, kicks: mu.kickN, snares: mu.snareN, feat: JSON.parse(JSON.stringify(mu.feat)) },
       scores: scoreWorlds(), errors: LDX.errors.slice(), compiled: Object.keys(progs).filter(function (k) { return progs[k].ok; }), benchmark: !!D.benchmark };
   };
   LDX.benchmark = function (done, secs) { if (alive && !D.benchmark) benchStart(done, secs); };
   LDX.setWorld = function (id, instant) { if (!alive) return false; for (var i = 0; i < WORLDS.length; i++) if (WORLDS[i].id === id) return goWorld(i, performance.now(), 2200, instant); return false; };
-  LDX.setAuto = function (on) { if (alive) { D.auto = !!on; syncUi(); } };
+  LDX.setAuto = function (on) { if (alive) { S.auto = !!on; syncUi(); } };
   // test hooks: drive frames by hand, read the picture back, force a governor level
   LDX._test = {
-    step: function (now, dt) { step(now, dt); }, govFrame: function (now, dt) { govFrame(now, dt); }, gov: function () { return G; }, director: function () { return D; }, music: function () { return mu; },
+    step: function (now, dt) { step(now, dt); }, ui: function () { return ui; }, tap: function (x, y) { startWave(x, y); }, drive: function () { return drive; }, govFrame: function (now, dt) { govFrame(now, dt); }, gov: function () { return G; }, director: function () { return D; }, music: function () { return mu; },
     setLevel: function (l, mode) { G.level = l; if (mode) G.mode = mode; G.locked = true; sizeScene(); }, unlock: function () { G.locked = false; govReset(); },
-    setPalette: function (id) { D.pal = id; D.palC = PALETTES[id].c.map(function (c) { return c.slice(); }); },
+    setPalette: function (id) { D.pal = id; D.wave = null; D.palC = PALETTES[id].c.map(function (c) { return c.slice(); }); },
     pause: function () { cancelAnimationFrame(raf); }, levels: LEVELS, palettes: PALETTES,
     compileAll: function () { var ok = true; WORLDS.forEach(function (w, i) { var P = worldProg(i); if (P.ok === null) { P.ok = !!gl.getProgramParameter(P.p, gl.LINK_STATUS); if (!P.ok) { LDX.errors.push(w.id + ': ' + gl.getShaderInfoLog(P.f) + gl.getProgramInfoLog(P.p)); } } ok = ok && P.ok; });
       var PP = progs.points; if (PP.ok === null) { PP.ok = !!gl.getProgramParameter(PP.p, gl.LINK_STATUS); if (!PP.ok) LDX.errors.push('points: ' + gl.getShaderInfoLog(PP.v) + gl.getShaderInfoLog(PP.f) + gl.getProgramInfoLog(PP.p)); } return ok && PP.ok; },

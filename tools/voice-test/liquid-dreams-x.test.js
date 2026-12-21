@@ -14,6 +14,7 @@ assert(xp.includes('liquiddreams: liquidDreams') && xp.includes('liquidx: liquid
 assert(/function liquidDreams\(\) \{/.test(xp) && xp.includes('var LIQUID_DREAMS_SHADER = `'), 'the original Liquid Dreams engine is still in place');
 assert(html.includes('data-act="liquiddreams"') && html.includes('data-act="liquidx"'), 'both home tiles exist');
 assert(app.includes("case 'liquidx': openExperience(name)") && app.includes("case 'holo': case 'liquiddreams': openExperience(name); break;"), 'the new tile opens it and the original route is unchanged');
+assert(app.includes("pref('homeVer') === '7'") && app.includes("t8.indexOf('liquidx') < 0"), 'a customised home screen gains the Liquid Dreams X tile once, and it can be moved or hidden like any other');
 assert(!/https?:\/\//.test(ldx.replace(/\/\/[^\n]*/g, '')) && !/fetch\(|XMLHttpRequest|<video|\.mp4|\.webm/.test(ldx), 'no network, no video: everything is generated locally');
 assert(!/preserveDrawingBuffer: true/.test(ldx), 'no per-frame full-screen copy on tile-based GPUs');
 
@@ -138,7 +139,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert(!D.afterClose.running && D.afterClose.hidden, 'closing the experience stops it');
   assert(D.original === true && !D.originalErr, 'the original Liquid Dreams still opens: ' + JSON.stringify([D.originalErr, D.errs]));
   console.log('shell ok: X frames', D.frames, '| original frames', D.originalDebug && D.originalDebug.frames);
-  // ---- E. the on-box speed test: every world at three quality levels, and the result becomes the starting point ----
+  // ---- E. developer diagnostic (no button, never needed in normal use): every world at three fixed levels ----
   const E = await H.run('speedtest', H.page({ bridge }), start + `
     var out=await new Promise(function(res){ LDX.benchmark(function(r){res(r);}, .7); });
     await sleep(300); return {bench:out,saved:store['p_ldx.perf']||'',savedBench:!!store['p_ldx.bench'],debug:LDX.debug(),errs:window.__errs};`, { size: '480,300', timeout: 200000 });
@@ -146,5 +147,111 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert(E.bench.gpu.renderer && E.bench.canvas[0] > 0 && E.savedBench, 'it records the GPU and the screen');
   assert(Object.keys(JSON.parse(E.saved).worlds).length === E.bench.results.length && !E.debug.benchmark, 'each world then starts where it measured well');
   console.log('speed test ok (software GL, not the box):', E.bench.results.map(r => r.world + ' ' + r.levels.map(l => l.fps).join('/')).join(' | '));
+  // ---- F. plug and play: no button to press, the start point is automatic and it tunes itself while playing ----
+  assert(!/data-a="bench"/.test(ldx), 'there is no speed-test button: nothing for the user to run');
+  const F = await H.run('auto', H.page({ bridge }), start + `
+    var out={first:LDX.debug().perf}; var T=LDX._test, G=T.gov(); LDX.setAuto(false);
+    T.pause(); await sleep(50); G.vs=16.67; G.vsN=999;
+    var now=5000; function feed(n,dt){ for(var i=0;i<n;i++){ now+=dt; T.govFrame(now,dt); } return LDX.debug().perf; }
+    out.mercurySettled=feed(1500,33.4);                       // this box can only hold the half rate in Mercury
+    LDX.setWorld('fractal',true); out.fractalStart=LDX.debug().perf;   // a heavier world it has never run
+    LDX.setWorld('prism',true); out.prismStart=LDX.debug().perf;       // a lighter one
+    LDX.setWorld('mercury',true); out.mercuryAgain=LDX.debug().perf;
+    out.saved=JSON.parse(store['p_ldx.perf']||'{}'); LDX.stop();
+    // next launch, same chip: it starts where it settled, with no warm-up search
+    LDX.start({layer:document.getElementById('xp'),A:NX.A,pref:NX.pref,music:NXV}); out.relaunch=LDX.debug().perf; LDX.stop();
+    // a different chip: old results are ignored and it starts from a fresh guess
+    var p=JSON.parse(store['p_ldx.perf']); p.gpu='Some Other GPU'; store['p_ldx.perf']=JSON.stringify(p);
+    LDX.start({layer:document.getElementById('xp'),A:NX.A,pref:NX.pref,music:NXV}); out.otherChip=LDX.debug().perf; LDX.stop();
+    out.errs=window.__errs; return out;`, { size: '640,360', timeout: 120000 });
+  assert(!F.err && F.first.source === 'first guess from the chip', 'first launch starts from an automatic guess: ' + JSON.stringify(F.first));
+  assert(F.mercurySettled.mode === 'half' && F.mercurySettled.source === 'measured', 'it measures while playing and settles by itself: ' + JSON.stringify(F.mercurySettled));
+  assert(F.fractalStart.source === 'learned from other worlds' && F.prismStart.source === 'learned from other worlds', 'worlds it has not run yet start from what the others learned');
+  const rank = p => (p.mode === 'full' ? 3 : 0) + p.level;
+  assert(rank(F.fractalStart) < rank(F.prismStart), 'a heavier world starts lower than a lighter one: ' + JSON.stringify([F.fractalStart, F.prismStart]));
+  assert(F.mercuryAgain.source === 'remembered' && F.mercuryAgain.level === F.mercurySettled.level && F.mercuryAgain.mode === 'half', 'coming back to a world resumes where it settled');
+  assert(F.relaunch.source === 'remembered' && F.relaunch.mode === 'half', 'the next launch starts already tuned: ' + JSON.stringify(F.relaunch));
+  assert(F.otherChip.source === 'first guess from the chip', 'a different graphics chip starts over automatically');
+  console.log('plug and play ok: first', F.first.mode, 'L' + F.first.level, '| settled', F.mercurySettled.mode, 'L' + F.mercurySettled.level, '| fractal starts', F.fractalStart.mode, 'L' + F.fractalStart.level, '| prism starts', F.prismStart.mode, 'L' + F.prismStart.level);
+  // ---- G. everything the original Liquid Dreams lets you do, in X: dock, panel, sliders, looks, Play All, touch ----
+  const origBefore = JSON.stringify({ v: 3, env: 'chrome', color: 'violet', speed: 1.4, movement: .7, audio: 1.2, bass: 1.5, colorSpeed: 1, brightness: .9, detail: 1, complexity: 1, lowMotion: false, touch: true });
+  const Gt = await H.run('features', H.page({ bridge, prefs: `store['p_liquidDreams.settings']=${JSON.stringify(origBefore)};store['p_liquidDreams.presets']='[{"name":"Mine","settings":{"v":3,"env":"ether"}}]';` }), start + `
+    var T=LDX._test, ui=T.ui(), xp=document.getElementById('xp'), out={}, r=xp.getBoundingClientRect();
+    function q(s){return ui.querySelector(s);} function click(s){var el=typeof s==='string'?q(s):s; el.click();}
+    function ptr(type,id,fx,fy){ var e=new PointerEvent(type,{pointerId:id,clientX:r.left+r.width*fx,clientY:r.top+r.height*fy,bubbles:true,cancelable:true}); T.canvas().dispatchEvent(e); }
+    function setSlider(key,val){ var el=q('[data-setting="'+key+'"]'); el.value=val; el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
+    LDX.setAuto(false); if(!T.compileAll()) return {err:LDX.errors}; T.setLevel(2,'full');
+    out.imported=LDX.debug().settings;                                  // sliders tuned in the original come across
+    out.dock=['exit','next','shift','controls'].map(function(a){return !!q('.ld-dock [data-action="'+a+'"]');});
+    out.panelParts={worlds:ui.querySelectorAll('[data-env]').length,colours:ui.querySelectorAll('[data-color]').length,sliders:ui.querySelectorAll('[data-setting]').length,play:ui.querySelectorAll('[data-play]').length,quick:['auto','lowmotion','shuffle','clean','stats','reset','touch','save'].map(function(a){return !!q('[data-action="'+a+'"]');})};
+    click('[data-action="controls"]'); out.panelOpen=LDX.debug().panelOpen; click('[data-action="close"]'); out.panelClosed=!LDX.debug().panelOpen;
+    // dock: next world, Color Shift
+    var w0=LDX.debug().world; click('[data-action="next"]'); await sleep(300); out.next=[w0,LDX.debug().world];
+    var p0=LDX.debug().palette; click('[data-action="shift"]'); out.shift=[p0,LDX.debug().palette,LDX.debug().settings.color];
+    click('[data-env="hypnos"]'); await sleep(200); out.pickWorld=LDX.debug().world;
+    click('[data-color="magma"]'); out.pickColour=LDX.debug().palette;
+    // tap: a colour wave from the finger
+    await sleep(2600); ptr('pointerdown',1,.3,.4); ptr('pointerup',1,.3,.4); await sleep(150);
+    out.tap={wave:!!LDX.debug().touch.wave,palette:LDX.debug().palette,setting:LDX.debug().settings.color};
+    await sleep(2500); out.waveDone=!LDX.debug().touch.wave;
+    // press and hold: Gravity Point pulls the picture, drag moves it, release springs back
+    T.pause(); var before=thumb(); T.director().grav.held=false;
+    ptr('pointerdown',2,.5,.5); await sleep(260); ptr('pointermove',2,.6,.45); out.held=LDX.debug().touch.held;
+    for(var i=0;i<25;i++) T.step(performance.now(),33); out.gravity=LDX.debug().touch.gravity; var pulled=thumb();
+    out.gravityDiff=0; for(i=0;i<before.length;i++) out.gravityDiff+=Math.abs(before[i]-pulled[i]); out.gravityDiff/=before.length;
+    ptr('pointerup',2,.6,.45); for(i=0;i<90;i++) T.step(performance.now(),33); out.released=[LDX.debug().touch.held,Math.abs(LDX.debug().touch.gravity)<.05];
+    out.paletteAfterHold=LDX.debug().palette;                           // a hold is not a tap: colours stay
+    // two fingers: hue shift
+    ptr('pointerdown',3,.3,.5); ptr('pointerdown',4,.7,.5); for(i=0;i<40;i++) T.step(performance.now(),33); out.hue=LDX.debug().touch.hue;
+    ptr('pointerup',3,.3,.5); ptr('pointerup',4,.7,.5); for(i=0;i<80;i++) T.step(performance.now(),33); out.hueBack=LDX.debug().touch.hue;
+    // touch effects off: taps do nothing
+    click('[data-action="touch"]'); var pOff=LDX.debug().palette; ptr('pointerdown',5,.5,.5); ptr('pointerup',5,.5,.5); out.touchOff=[LDX.debug().settings.touch,LDX.debug().palette===pOff]; click('[data-action="touch"]');
+    // sliders change the picture
+    setSlider('brightness',1.5); var hi=stats().lum; setSlider('brightness',.6); var lo=stats().lum; out.brightness=[lo,hi]; setSlider('brightness',1);
+    setSlider('speed',2); out.speed=LDX.debug().settings.speed; setSlider('audio',.3); out.audio=LDX.debug().settings.audio;
+    click('[data-action="lowmotion"]'); out.lowMotion=LDX.debug().settings.lowMotion;
+    // saved looks
+    q('[data-name]').value='Night run'; click('[data-action="save"]'); out.saved=LDX.debug().presets;
+    click('[data-action="reset"]'); out.afterReset=LDX.debug().settings;
+    click('[data-load="0"]'); await sleep(100); out.afterLoad=LDX.debug().settings;
+    click('[data-delete="0"]'); out.afterDelete=LDX.debug().presets;
+    q('[data-name]').value='Keeper'; click('[data-action="save"]');
+    // Play All
+    click('[data-play-secs="visual:10"]'); click('[data-play="visual"]'); out.playOn=LDX.debug().play.visual;
+    var D=T.director(), wPlay=LDX.debug().world; for(i=0;i<3;i++) T.step(performance.now(),33); T.step(performance.now()+11000,33); T.step(performance.now()+11050,33); out.playAdvanced=LDX.debug().world!==wPlay; click('[data-play="visual"]');
+    click('[data-play="color"]'); var pc=LDX.debug().palette; for(i=0;i<2;i++) T.step(performance.now(),33); T.step(performance.now()+21000,33); out.colourPlay=LDX.debug().palette!==pc; click('[data-play="color"]');
+    click('[data-action="shuffle"]'); out.shuffled=LDX.debug().world;
+    click('[data-action="clean"]'); out.clean=LDX.debug().clean; ptr('pointerdown',6,.5,.5); ptr('pointerup',6,.5,.5); out.cleanWoke=!LDX.debug().clean;
+    click('[data-action="stats"]'); T.step(performance.now(),33); await sleep(50); T.step(performance.now()+600,33); out.statsText=q('.ldx-stats').textContent;
+    // Drive calm: moving -> soft and touch paused; stopped -> back by itself
+    click('[data-action="lowmotion"]'); if(LDX.debug().settings.lowMotion) click('[data-action="lowmotion"]');
+    T.director().wave=null; var normal=stats().lum; T.pause(); LDX._speed=45; T.step(performance.now()+40000,33); out.calmOn=LDX.debug().drive;
+    var calmLum=stats().lum, pCalm=LDX.debug().palette; ptr('pointerdown',7,.4,.4); ptr('pointerup',7,.4,.4); out.calm={dimmer:calmLum<normal*.95,touchPaused:LDX.debug().palette===pCalm&&!LDX.debug().touch.wave,lum:[normal,calmLum]};
+    LDX._speed=0; var t=performance.now()+45000; T.step(t,33); T.step(t+9500,33); T.step(t+11000,33); out.calmOff=LDX.debug().drive; LDX._speed=undefined;
+    out.final=LDX.debug().settings; out.finalPlay=LDX.debug().play; LDX.stop();
+    out.origUntouched=[store['p_liquidDreams.settings'],store['p_liquidDreams.presets']];
+    out.xpClass=xp.classList.contains('liquid-dreams');
+    LDX.start({layer:xp,A:NX.A,pref:NX.pref,music:NXV}); out.restored=LDX.debug().settings; out.restoredLooks=LDX.debug().presets; LDX.stop();
+    out.errs=window.__errs; return out;`, { size: '960,640', timeout: 240000 });
+  assert(!Gt.err, 'shaders compile with the touch effects: ' + JSON.stringify(Gt.err));
+  assert.deepStrictEqual(Gt.errs, [], 'no script errors');
+  assert(Gt.imported.speed === 1.4 && Gt.imported.bass === 1.5 && Gt.imported.brightness === .9 && Gt.imported.movement === .7, 'slider settings tuned in the original carry into X: ' + JSON.stringify(Gt.imported));
+  assert(Gt.dock.every(Boolean), 'dock: Exit, World, Color Shift, Controls');
+  assert(Gt.panelParts.worlds === 7 && Gt.panelParts.colours === 11 && Gt.panelParts.sliders === 8 && Gt.panelParts.play === 2 && Gt.panelParts.quick.every(Boolean), 'panel: worlds, colours, eight sliders, Play All, quick actions, touch switch, saved looks: ' + JSON.stringify(Gt.panelParts));
+  assert(Gt.panelOpen && Gt.panelClosed, 'the controls panel opens and closes');
+  assert(Gt.next[0] !== Gt.next[1] && Gt.shift[0] !== Gt.shift[1] && Gt.shift[2] === Gt.shift[1], 'Next world and Color Shift work');
+  assert(Gt.pickWorld === 'hypnos' && Gt.pickColour === 'magma', 'worlds and colours can be chosen directly');
+  assert(Gt.tap.wave && Gt.tap.palette !== 'magma' && Gt.tap.setting === Gt.tap.palette && Gt.waveDone, 'a tap spreads a new colour from the finger: ' + JSON.stringify(Gt.tap));
+  assert(Gt.held && Gt.gravity > .6 && Gt.gravityDiff > 1.5 && !Gt.released[0] && Gt.released[1] && Gt.paletteAfterHold === Gt.tap.palette, 'press and hold is Gravity Point, and it springs back: ' + JSON.stringify([Gt.held, Gt.gravity, Gt.gravityDiff, Gt.released]));
+  assert(Gt.hue > .6 && Gt.hueBack < .2, 'two fingers shift the hue, and it returns');
+  assert(Gt.touchOff[0] === false && Gt.touchOff[1], 'touch effects can be switched off');
+  assert(Gt.brightness[1] > Gt.brightness[0] * 1.2 && Gt.speed === 2 && Gt.audio === .3 && Gt.lowMotion === true, 'sliders and Low motion take effect: ' + JSON.stringify(Gt.brightness));
+  assert(Gt.saved === 1 && Gt.afterReset.speed === 1 && Gt.afterLoad.speed === 2 && Gt.afterLoad.lowMotion === true && Gt.afterDelete === 0, 'looks can be saved, loaded and deleted; Defaults restores');
+  assert(Gt.playOn.on && Gt.playOn.secs === 10 && Gt.playAdvanced && Gt.colourPlay, 'Visual Play All and Colour Play All advance on their own clocks');
+  assert(Gt.clean && Gt.cleanWoke && /fps/.test(Gt.statsText) && /vehicle/.test(Gt.statsText), 'Clean screen and Stats work');
+  assert(Gt.calmOn.calm && Gt.calm.dimmer && Gt.calm.touchPaused && !Gt.calmOff.calm, 'Drive calm switches on while moving and off after stopping: ' + JSON.stringify([Gt.calmOn, Gt.calm, Gt.calmOff]));
+  assert(Gt.origUntouched[0] === origBefore && /Mine/.test(Gt.origUntouched[1]), 'the original Liquid Dreams settings and saved looks are untouched');
+  assert(!Gt.xpClass && Gt.restored.world === Gt.final.world && Gt.restored.speed === Gt.final.speed && Gt.restoredLooks === 1, 'X remembers its own settings and looks between visits');
+  console.log('features ok: dock, panel, 8 sliders, tap wave, Gravity Point, hue shift, saved looks, Play All, Low motion, Drive calm, settings kept');
   console.log('Liquid Dreams X checks passed');
 })().catch(e => { console.error(e); process.exit(1); });

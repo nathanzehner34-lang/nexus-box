@@ -34,7 +34,7 @@ window.SIM=(function(){
 
 function page(opts) {
   opts = opts || {};
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#xp{position:absolute;inset:0;background:#000;overflow:hidden}#xpc{position:absolute;inset:0;width:100%;height:100%}#xpClose{position:absolute;right:2vw;top:2vh;z-index:5}.hidden{display:none}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${fileUrl(path.join(assets, 'style.css'))}"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#xp{position:absolute;inset:0;background:#000;overflow:hidden}#xpc{position:absolute;inset:0;width:100%;height:100%}#xpClose{position:absolute;right:2vw;top:2vh;z-index:5}.hidden{display:none}</style></head><body>
 <div id="xp"><canvas id="xpc"></canvas><div id="xpTop"></div><div id="xpMid"></div><div id="xpBottom"></div><button id="xpClose">x</button></div><pre id="__out" style="display:none">WAITING</pre>
 <script>window.__errs=[];window.onerror=function(m,s,l){window.__errs.push(m+' @'+l);};
 var store={};${opts.prefs || ''}

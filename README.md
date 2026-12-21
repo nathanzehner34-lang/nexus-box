@@ -13,4 +13,7 @@ Open this link in the box's web browser and install the file:
 - Buttons: YouTube (SmartTube), Stremio, Maps, Messages, Party Mode, Trivia Night, Story Mode, Daily Briefing, Intruder Alert, Night Drive, All Apps, Settings
 - Tap the green orb to talk to Nexus (Google Gemini, free tier; key goes in Settings on the box, never in this repo)
 
-Every push to `main` builds a new `nexus.apk` automatically (GitHub Actions).
+A new `nexus.apk` is built and published by running the `Build Nexus` workflow (GitHub Actions).
+
+## Going back to an older version
+Run the `Build Nexus` workflow with `source_ref` set to an older tag or commit. The older code is rebuilt with a new build number, so the box installs it over the top from Settings and keeps its settings. See `LIQUID-DREAMS-X.md`.

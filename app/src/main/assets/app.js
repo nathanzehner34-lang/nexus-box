@@ -867,7 +867,7 @@
     CATALOG.push([el.getAttribute('data-act'), el.querySelector('.ic').innerHTML, el.querySelector('.lb').textContent]);
   });
   var DEFAULT_TILES = CATALOG.map(function (c) { return c[0]; });
-  if (['2', '3', '4', '5', '6', '7'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '6'); }
+  if (['2', '3', '4', '5', '6', '7', '8'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '6'); }
   if (pref('homeVer') === '2') {
     var oldT = (pref('homeTiles') || '').split(',').filter(Boolean);
     if (oldT.length) {
@@ -902,6 +902,12 @@
     var t7 = (pref('homeTiles') || '').split(',').filter(Boolean);
     if (t7.length && t7.indexOf('cinema') < 0) { var pi = t7.indexOf('party'); t7.splice(pi >= 0 ? pi : Math.max(0, t7.indexOf('settings')), 0, 'cinema'); setPref('homeTiles', t7.join(',')); }
     setPref('homeVer', '7');
+  }
+  if (pref('homeVer') === '7') {
+    // Liquid Dreams X arrived: add its button to a custom layout, right after Liquid Dreams (it can be moved or hidden like any other)
+    var t8 = (pref('homeTiles') || '').split(',').filter(Boolean);
+    if (t8.length && t8.indexOf('liquidx') < 0) { var li = t8.indexOf('liquiddreams'); t8.splice(li >= 0 ? li + 1 : Math.max(0, t8.indexOf('settings')), 0, 'liquidx'); setPref('homeTiles', t8.join(',')); }
+    setPref('homeVer', '8');
   }
   var VIS_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c2.5-3 5.5-3 8.5 0s6 3 8.5 0"/></svg>';
   function fullCatalog() {
