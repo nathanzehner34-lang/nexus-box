@@ -2240,7 +2240,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     }
     ctx.restore(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   }
-  // ======== ORB EXPERIENCE · LUMEN LOOK (experimental) ========
+  // ======== ORB EXPERIENCE · LUMEN LOOK ========
   // A second way of drawing the same Orb Universe. The simulation above (formations, modes, touch, music,
   // merging) is shared and unchanged; only the picture differs. Everything is drawn on the orb layer's
   // WebGL context and the 2D canvas stays empty (it only receives touches), which also takes the 2D
@@ -3080,8 +3080,10 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     soundOn = localStorage.getItem('nexus.party.sound') === '1';
     setBackdrop(localStorage.getItem('nexus.party.backdrop') || 'classic');
     setExperience(localStorage.getItem('nexus.party.experience') || 'orb');
-    setOrbLook(localStorage.getItem('nexus.party.orbLook') || 'classic', true);
-    fxLook.flow = localStorage.getItem('nexus.party.look.flow') === 'x' ? 'x' : 'classic'; fxLook.ink = localStorage.getItem('nexus.party.look.ink') === 'x' ? 'x' : 'classic';
+    // Defaults: the Lumen look for Orbs and the X look for Ink Machine; Energy Flow keeps its original.
+    // ('classic' in the saved setting brings an original look back.)
+    setOrbLook(localStorage.getItem('nexus.party.orbLook') || 'lumen', true);
+    fxLook.flow = localStorage.getItem('nexus.party.look.flow') === 'x' ? 'x' : 'classic'; fxLook.ink = localStorage.getItem('nexus.party.look.ink') === 'classic' ? 'classic' : 'x';
   } catch (e) { setPreset('orb'); }
   syncExperienceUi();
   soundButton.setAttribute('aria-pressed', soundOn ? 'true' : 'false');

@@ -86,6 +86,7 @@ jobs:
           node tools/voice-test/party-mode-render.test.js
           node tools/voice-test/party-premium.test.js
           node tools/voice-test/party-music.test.js
+          if [ -f tools/voice-test/party-looks.test.js ]; then node tools/voice-test/party-looks.test.js; fi
           node --check tools/voice-test/party-music/party-video.js
           node tools/voice-test/cinema.test.js
           node tools/voice-test/music-bar.test.js

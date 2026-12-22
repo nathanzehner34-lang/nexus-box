@@ -1,18 +1,10 @@
-# Party Mode visual upgrade (experimental branch)
+# Party Mode visual upgrade
 
-Branch `party-mode-visual-upgrade`. Nothing here is on `main` or in a release.
-
-The three visualizers keep their original look as the default, exactly as shipped. Each has a second,
-experimental look that is switched on separately, so both can be compared in the same build:
-
-| Visualizer | Experimental look | How it is switched on (for testing) |
-|---|---|---|
-| Orbs | **Lumen** | `NexusParty.setLook('orb', 'lumen')` |
-| Ink Machine | **X** | `NexusParty.setLook('ink', 'x')` |
-| Energy Flow | **X** | `NexusParty.setLook('flow', 'x')` |
-
-`'classic'` switches back. The choice is remembered (`nexus.party.orbLook`, `nexus.party.look.ink`,
-`nexus.party.look.flow`). There is no button for it yet: that is an integration decision.
+Orbs now opens in the **Lumen** look and Ink Machine in the **X** look. Energy Flow keeps its original.
+The original Orbs and Ink Machine are still in the app, unchanged, and come back with a saved setting:
+`NexusParty.setLook('orb', 'classic')`, `NexusParty.setLook('ink', 'classic')` (and `'lumen'` / `'x'` to
+return). The original Orbs is also the automatic fallback if the Lumen look cannot start. There is no
+on-screen switch.
 
 ## Orbs: Lumen (a redesign of the picture; the simulation is shared)
 
@@ -42,8 +34,8 @@ liquid wake (each frame also reads the previous one, carried outward by the jour
 ## Energy Flow: X (the same shader plus the same kind of memory)
 
 The previous frame is carried along a slow current. Result: silkier strands, but also a hazier field and
-repeated copies of the fast sparks. **Assessment: not clearly better than the original; recommended to
-keep the original.** It is on the branch only so the comparison can be seen.
+repeated copies of the fast sparks. **Assessment: not clearly better than the original, so the original stays the
+default.** `NexusParty.setLook('flow', 'x')` turns the experiment on.
 
 ## Measured (headless Chrome, software WebGL, 2 CPU cores, 1024x600, 20 s each, same music)
 

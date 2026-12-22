@@ -1,29 +1,26 @@
-# Nexus update: Liquid Dreams X
+# Nexus update: Party Mode visual upgrade
 
 On the truck: open **Settings**, tap **DOWNLOAD UPDATE**, then **INSTALL**. Your settings are kept.
 
 ## New
 
-- **Liquid Dreams X**: a new music visualizer with its own home tile, beside the original Liquid Dreams.
-  - Seven worlds: Mercury, Prism, Fractal Deep, Plasma Storm, Nebula Drift, Hypnos, Murmuration.
-  - Liquid transitions between worlds. The music picks the world and the colours (this can be switched off).
-  - The original's controls: Exit, next world, Color Shift, the Controls panel, eight sliders, saved looks,
-    Visual and Colour Play All, Shuffle, Low motion, Clean screen; tap for a colour wave, press and hold
-    for Gravity Point, two fingers to shift hue.
-  - Tunes itself to the box's graphics chip while it plays. Nothing to set up or test.
-  - Available at all times, with no driving restrictions.
+- **Orbs, redesigned.** A plasma globe at the centre whose filaments react to the drums (and follow a
+  finger held near it), liquid-glass orbs that fuse when they meet, silk ribbons, beams with beads of
+  light on the kick, soft shock rings, dust and bokeh. The five modes, touch, Bass Cannon, colours and
+  backgrounds all work as before.
+- **Ink Machine, refined.** Rays of light from the tunnel's core, finer ribs and a short liquid wake.
+  Same look and colours.
 
 ## Unchanged
 
-- The original Liquid Dreams and its saved settings and looks.
-- Everything else in Nexus.
+- Energy Flow, Liquid Dreams, Liquid Dreams X and everything else in Nexus.
 
 ## Not yet confirmed
 
-- Liquid Dreams X has not been run on the FXER X3 itself. Its picture quality and frame rate there are set
-  automatically and are unknown until it runs on the box.
+- The new Orbs and Ink Machine have not been run on the FXER X3 itself. They lower their own resolution
+  automatically if frames run long.
 
 ## Going back
 
 - The previous build is kept, and the older code can be republished as a new update (Build Nexus workflow,
-  `source_ref` = `before-liquid-dreams-x`). It installs over the top from Settings and keeps your settings.
+  `source_ref` = `before-party-upgrade`). It installs over the top from Settings and keeps your settings.

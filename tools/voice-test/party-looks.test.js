@@ -1,11 +1,12 @@
 // PARTY MODE experimental looks: Orbs "Lumen", Ink Machine "X", Energy Flow "X".
-// The originals stay the default and must be untouched; the experimental looks must start, draw, keep
+// Lumen and Ink X are the defaults; Energy Flow keeps its original. The originals must stay intact and
+// selectable; the new looks must start, draw, keep
 // every touch and music response of their experience, hand the screen back cleanly, and not leak.
 // Real app page in headless Chrome (software WebGL): proves behaviour, not the box's speed.
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const { session } = require('./party-shots.js');
 const src = fs.readFileSync(path.resolve(__dirname, '../../app/src/main/assets/party.js'), 'utf8');
-assert(src.includes("var orbLook = 'classic';") && src.includes("var fxLook = { flow: 'classic', ink: 'classic' }"), 'the original looks are the default');
+assert(src.includes("localStorage.getItem('nexus.party.orbLook') || 'lumen'") && src.includes("=== 'classic' ? 'classic' : 'x'"), 'Lumen and Ink X are the defaults, and a saved classic brings an original back');
 assert(src.includes('var ORB_FS = [') && src.includes('var INK_SHADER = `') && src.includes('function drawOrbsGL(now)') && src.includes('function drawAtmosphere(now)'), 'the original renderers are still in place');
 assert(!/https?:\/\//.test(src.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')), 'nothing is fetched from the network');
 // a small copy of a canvas, taken inside animation frames right after the app has drawn (a WebGL canvas
@@ -18,7 +19,9 @@ session(async ({ ev, sleep, shot }) => {
   await ev(`document.querySelector('[data-act=party]').click()`); await sleep(1800);
   await ev(`__music.on=true;__music.o={bpm:126,kick:1,snare:.8,hat:.7,pad:.3}`); await sleep(1500);
   let s = await st();
-  assert(s.looks.orb === 'classic' && s.looks.ink === 'classic' && s.looks.flow === 'classic' && !s.lumen.ok && !s.memory.on, 'a normal start uses the original looks only: ' + JSON.stringify(s.looks));
+  assert(s.looks.orb === 'lumen' && s.looks.ink === 'x' && s.looks.flow === 'classic' && s.lumen.ok, 'a normal start uses Lumen for Orbs, X for Ink Machine and the original Energy Flow: ' + JSON.stringify(s.looks));
+  await ev(`NexusParty.setLook('orb','classic');NexusParty.setLook('ink','classic')`); await sleep(1500);
+  s = await st(); assert(s.looks.orb === 'classic' && !s.lumen.ok && !s.memory.on, 'the original looks can still be selected');
   const classic2d = await ev(px + `('partyCanvas')`);
   assert(classic2d.lit > .02, 'the original Orbs draws on its 2D canvas as before');
 

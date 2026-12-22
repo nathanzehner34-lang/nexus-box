@@ -44,6 +44,9 @@ window.__stepFrames=count=>{for(let i=0;i<count;i++){__clock+=34;const q=__rafQu
 window.Android={deviceMemoryGb:()=>Number(new URLSearchParams(location.search).get('memory')||2),partyMediaInfo:()=>JSON.stringify({access:true,app:'com.spotify.music',title:'Signal Bloom',artist:'Violet Arc',playing:true,canPrevious:true,canNext:true,canPlayPause:true})};
 window.Nexus={_meter(){},_meterSource(){},_meterError(){}};
 HTMLCanvasElement.prototype.setPointerCapture=function(){};
+// this test counts 2D canvas drawing, so it runs the original Orbs look (still the fallback when the
+// Lumen look cannot start); the Lumen look has its own checks in party-looks.test.js
+try{localStorage.setItem('nexus.party.orbLook','classic');}catch(e){}
 </script><script src="${'file:///' + partyJs.replace(/\\/g, '/')}"></script><script>
 (async()=>{
  const wait=ms=>new Promise(r=>setTimeout(r,ms)),root=document.getElementById('party'),canvas=document.getElementById('partyCanvas');
