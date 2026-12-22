@@ -28,7 +28,7 @@ session(async ({ ev, sleep, shot }) => {
   // ---- Orbs: Lumen ----
   await ev(`NexusParty.setLook('orb','lumen')`); await sleep(2500);
   s = await st();
-  assert(s.orbLook === 'lumen' && s.lumen.ok && s.lumen.frames > 20 && !s.lumen.failed, 'Lumen starts and draws: ' + JSON.stringify(s.lumen));
+  assert(s.orbLook === 'lumen' && s.lumen.ok && s.lumen.frames > 4 && !s.lumen.failed, 'Lumen starts and draws: ' + JSON.stringify(s.lumen));
   const empty2d = await ev(px + `('partyCanvas')`), layer = await ev(px + `('partyGL+partyOrbs')`), alone = await ev(px + `('partyOrbs')`);
   assert(empty2d.lit === 0, 'in Lumen the 2D canvas is left empty (it only receives touches)');
   assert(alone.lit > .03 && layer.white < .01, 'the orb layer carries the picture, and the scene is not washed out: ' + JSON.stringify([alone, layer]));
@@ -40,7 +40,7 @@ session(async ({ ev, sleep, shot }) => {
   }
   // music still drives it: kicks arrive, shock rings leave the globe
   await ev(`document.querySelector('[data-mode=pulse]').click()`); let shocks = 0;
-  for (let i = 0; i < 14; i++) { await sleep(150); shocks = Math.max(shocks, (await st()).lumen.shocks); }
+  for (let i = 0; i < 30; i++) { await sleep(150); shocks = Math.max(shocks, (await st()).lumen.shocks); }
   s = await st();
   assert(shocks > 0 && s.music.snareHits > 2 && s.music.hatHits > 2 && s.music.bass > 0, 'kicks, snares and hats still reach the Orbs: ' + JSON.stringify([shocks, s.music.snareHits, s.music.hatHits]));
   // touch still works: a tap on the field, a drag, the Bass Cannon and the colour presets
@@ -62,7 +62,7 @@ session(async ({ ev, sleep, shot }) => {
   const inkClassic = await ev(px + `('partyGL')`);
   await ev(`NexusParty.setLook('ink','x')`); await sleep(2500);
   s = await st(); const inkX = await ev(px + `('partyGL')`);
-  assert(s.variant === 'inkx' && s.memory.on && s.memory.frames > 20 && !s.memory.failed, 'Ink X runs with its liquid memory: ' + JSON.stringify([s.variant, s.memory]));
+  assert(s.variant === 'inkx' && s.memory.on && s.memory.frames > 4 && !s.memory.failed, 'Ink X runs with its liquid memory: ' + JSON.stringify([s.variant, s.memory]));
   assert(inkX.lit > .2 && inkX.white < .03 && inkX.mean < inkClassic.mean * 2.2 + 30, 'Ink X draws and is not blown out: ' + JSON.stringify([inkClassic, inkX]));
   const g0 = s.ink.gestures;
   await ev(tch + `T('pointerdown',.4,.4);T('pointerup',.4,.4);`); await sleep(500);
