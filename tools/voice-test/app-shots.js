@@ -56,6 +56,8 @@ page = page.replace('<head>', '<head><base href="' + fileUrl(assets) + '/"><scri
       for (const w of ['rings', 'cosmic', 'forest', 'totality']) {
         await ev(`var b=document.querySelector('[data-world=${w}]'); if(b&&!b.classList.contains('on')) b.click();`);
         await ev(`var t=Date.now(); var s=XP.ndDebug().frames; while(XP.ndDebug().frames<s+14&&Date.now()-t<120000) await new Promise(r=>setTimeout(r,200));`);
+        // let the controls and the music bar fade before the picture is taken
+        await ev(`var t=Date.now(); while(!document.getElementById('xp').classList.contains('nd-idle')&&Date.now()-t<15000) await new Promise(r=>setTimeout(r,200));`); await sleep(5200);
         await shot('night-' + w);
         console.log(' ', JSON.stringify(await ev(`var d=XP.ndDebug(); return {size:d.size,gov:d.governor,film:d.film,twoPass:d.twoPass};`)));
       }
