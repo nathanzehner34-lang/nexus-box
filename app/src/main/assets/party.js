@@ -58,7 +58,7 @@
   var GL_UNIFORMS = ['res', 'orbC', 'T', 'zph', 'bass', 'mid', 'high', 'energy', 'beat', 'orbR', 'quality',
     'bgA', 'bgB', 'bgMix', 'flow', 'surge', 'c1', 'c2', 'c3', 'tOn', 'tch', 'tcv', 'cbs', 'trA', 'trB',
     'build', 'bphase', 'burst', 'bAge', 'bPow', 'recoil', 'snare', 'hat', 'lobe', 'fx', 'fy', 'fz', 'palT'];
-  var glScale = .42, glScaleMax = .42, glQuality = 0, glSlowFrames = 0, glFastFrames = 0, glFrames = 0;
+  var glScale = .42, glScaleMax = .42, glQuality = 0, glFrames = 0;
   var sceneT = 0, flowPhase = 0, flowMix = 0, flowTarget = 0, bgFrom = 0, bgTo = 0, bgMix = 0, classicWeight = 1, surge = 0, flowCanvasCleared = false;
   // ---- Energy Flow touch: up to four fingers, each a hold/drag point; taps seed colour bursts; drags leave a wake ----
   // touchN is how many wake points the shader takes: 12, 6 on a GPU with few uniform slots, 0 = touch compiled out.
@@ -1207,9 +1207,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     if (mem) fxEnd();
     glFrames++;
     // Adaptive resolution: lower the GL render scale when frames run long, recover when there is headroom.
-    if (dt > frameInterval * 1.6) { glSlowFrames++; glFastFrames = 0; } else { glFastFrames++; glSlowFrames = Math.max(0, glSlowFrames - 1); }
-    if (glSlowFrames > 40 && glScale > .26) { glScale = Math.max(.26, glScale * .85); glSlowFrames = 0; }
-    else if (glFastFrames > 240 && glScale < glScaleMax) { glScale = Math.min(glScaleMax, glScale * 1.08); glFastFrames = 0; }
+    glScale = govern(glGov, glScale, .32, glScaleMax);
     return true;
   }
   // ---- Ink Machine ----
@@ -1312,9 +1310,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (mem) fxEnd();
     glFrames++; inkFrames++;
-    if (dt > frameInterval * 1.6) { glSlowFrames++; glFastFrames = 0; } else { glFastFrames++; glSlowFrames = Math.max(0, glSlowFrames - 1); }
-    if (glSlowFrames > 40 && glScale > .26) { glScale = Math.max(.26, glScale * .85); glSlowFrames = 0; }
-    else if (glFastFrames > 240 && glScale < glScaleMax) { glScale = Math.min(glScaleMax, glScale * 1.08); glFastFrames = 0; }
+    glScale = govern(glGov, glScale, .32, glScaleMax);
     return true;
   }
   // Gestures. A quick tap bursts; holding still twists; moving drags; a fast flick on release
@@ -1430,7 +1426,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
     highMemory = memoryGb >= 6; frameInterval = highMemory ? 16 : 32;
     scale = Math.min(window.devicePixelRatio || 1, highMemory ? 1.25 : .76);
     glScaleMax = highMemory ? .78 : .5; glQuality = highMemory ? 1 : 0;
-    if (glScale > glScaleMax || !glFrames) glScale = glScaleMax;
+    if (glScale > glScaleMax || !glFrames) { glScale = glScaleMax; loadTuning(); }
     glResize();
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
@@ -2255,7 +2251,7 @@ float core=exp(-r0*9.)*(.55+beat*.6+blast*.5)+exp(-r0*3.2)*.18;
   //   shock     every kick sends a prismatic ring out from the hero; taps, charges and splits ring too
   //   dust      a field of motes with depth, pushed by the shock rings and glinting on the hi-hats
   var orbLook = 'classic';
-  var LUM = { ok: false, failed: false, gl: null, progs: {}, bufs: {}, noise: null, scaleK: 1, slow: 0, fast: 0, frames: 0, pal: [], hist: [], histAt: 0,
+  var LUM = { ok: false, failed: false, gl: null, progs: {}, bufs: {}, noise: null, scaleK: 1, frames: 0, pal: [], hist: [], histAt: 0,
     dust: [], shocks: [], lastKick: -1e4, order: [], heroHue: 0, lost: 0, drawMs: 0 };
   var LUM_HIST = 26;
   var LUM_PREC = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
@@ -2472,7 +2468,7 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
       g.disable(g.DEPTH_TEST); g.enable(g.BLEND); g.clearColor(0, 0, 0, 0);
       LUM.dust = [];
       for (var d = 0; d < (highMemory ? 150 : 84); d++) LUM.dust.push({ x: rand(0, w), y: rand(0, h), z: rand(.08, 1), vx: 0, vy: 0, tw: rand(0, 6.28), col: d % 5 });
-      LUM.shocks = []; LUM.hist = []; LUM.frames = 0; LUM.scaleK = 1; LUM.slow = LUM.fast = 0;
+      LUM.shocks = []; LUM.hist = []; LUM.frames = 0;
       LUM.ok = true;
     } catch (e) {
       LUM.failed = true; lumDestroy();
@@ -2641,9 +2637,7 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     if (g.isContextLost && g.isContextLost()) { LUM.lost++; lumDestroy(); return false; }
     var t0 = performance.now(), s = dt / 1000, t = now * .001, U = Math.min(w, h), i, o;
     // resolution follows the frame time: long frames lower it, steady ones bring it back
-    if (dt > frameInterval * 1.6) { LUM.slow++; LUM.fast = 0; } else { LUM.fast++; LUM.slow = Math.max(0, LUM.slow - 1); }
-    if (LUM.slow > 40 && LUM.scaleK > .56) { LUM.scaleK = Math.max(.56, LUM.scaleK * .86); LUM.slow = 0; }
-    else if (LUM.fast > 300 && LUM.scaleK < 1) { LUM.scaleK = Math.min(1, LUM.scaleK * 1.08); LUM.fast = 0; }
+    LUM.scaleK = govern(lumGov, LUM.scaleK, .56, 1);
     var S = scale * LUM.scaleK, cw = Math.max(2, Math.round(w * S)), ch = Math.max(2, Math.round(h * S));
     if (orbCanvas.width !== cw || orbCanvas.height !== ch) { orbCanvas.width = cw; orbCanvas.height = ch; }
     if (!oglShown) { oglShown = true; orbCanvas.style.display = 'block'; }
@@ -2787,11 +2781,39 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     root.setAttribute('data-orb-look', name);
   }
   var lumCleared = false;
+  // Automatic resolution, shared by the backdrop and the Lumen layer. It reads the real time between frames
+  // (the animation's own dt is capped at 48 ms, which on a 2 GB box hid every slow frame). Long frames lower
+  // the scale; steady ones raise it, and a raise that does not hold makes the next try wait longer.
+  var realGap = 0;
+  function newGov() { return { slow: 0, fast: 0, hold: 300, since: 1e9 }; }
+  var glGov = newGov(), lumGov = newGov();
+  function govern(G, v, floor, max) {
+    G.since++;
+    if (realGap > 400) return v;                       // a one-off hitch (opening, a shader build), not a trend
+    if (realGap > frameInterval * 1.4) { G.slow++; G.fast = 0; } else { G.fast++; G.slow = Math.max(0, G.slow - 1); }
+    if (G.slow > 20) {
+      G.slow = 0;
+      try { document.documentElement.classList.add('nx-noblur'); } catch (e) {}
+      if (v > floor) { if (G.since < 600) G.hold = Math.min(9600, G.hold * 2); G.since = 1e9; return Math.max(floor, v * .86); }
+    } else if (G.fast > G.hold && v < max) { G.fast = 0; G.since = 0; return Math.min(max, v * 1.08); }
+    return v;
+  }
+  // What this box could hold is remembered, so Party Mode opens already tuned instead of slow first.
+  function saveTuning() { try { if (glFrames > 300) localStorage.setItem('nexus.party.tuning', JSON.stringify({ gl: glScale, lum: LUM.scaleK, max: glScaleMax })); } catch (e) {} }
+  function loadTuning() {
+    try {
+      var t = JSON.parse(localStorage.getItem('nexus.party.tuning') || 'null');
+      if (!t || t.max !== glScaleMax) return;
+      if (t.gl >= .32 && t.gl <= glScaleMax) glScale = t.gl;
+      if (t.lum >= .56 && t.lum <= 1) LUM.scaleK = t.lum;
+    } catch (e) {}
+  }
   function render(now, token) {
     if (!active || token !== runId || document.hidden || root.classList.contains('hidden')) { raf = 0; return; }
     var elapsed = now - lastFrame;
-    if (elapsed < frameInterval) { raf = requestAnimationFrame(function (t) { render(t, token); }); return; }
+    if (elapsed < frameInterval - 4) { raf = requestAnimationFrame(function (t) { render(t, token); }); return; }
     var dt = lastFrame ? Math.min(48, elapsed) : 16;
+    realGap = lastFrame ? elapsed : 0;
     lastFrame = now;
     update(dt, now);
     if (!glOk && !glFailed) glInit();
@@ -3055,7 +3077,7 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     selected = null; pointer = null; gesture = null; impulses.length = 0; waves.length = 0; inkG = null; inkTwist.on = false; flowTouchReset(true);
     try { if (window.Android && Android.meterDetail) Android.meterDetail(false); } catch (e) {}
     ctx.clearRect(0, 0, w, h);
-    glDestroy(); oglDestroy(); lumDestroy();
+    saveTuning(); glDestroy(); oglDestroy(); lumDestroy();
   }
   // The controls fade out after a few seconds without a touch, leaving only the visuals; any touch on
   // Party Mode brings them back (and still reaches the field underneath).

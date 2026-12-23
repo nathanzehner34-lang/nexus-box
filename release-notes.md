@@ -1,26 +1,25 @@
-# Nexus update: Party Mode visual upgrade
+# Nexus update: smoother Party Mode and Liquid Dreams
 
 On the truck: open **Settings**, tap **DOWNLOAD UPDATE**, then **INSTALL**. Your settings are kept.
 
-## New
+## Faster
 
-- **Orbs, redesigned.** A plasma globe at the centre whose filaments react to the drums (and follow a
-  finger held near it), liquid-glass orbs that fuse when they meet, silk ribbons, beams with beads of
-  light on the kick, soft shock rings, dust and bokeh. The five modes, touch, Bass Cannon, colours and
-  backgrounds all work as before.
-- **Ink Machine, refined.** Rays of light from the tunnel's core, finer ribs and a short liquid wake.
-  Same look and colours.
+- **Party Mode eases itself off when it runs slow.** The automatic tuning existed but could never switch on
+  on a 2 GB box. It works now, and remembers what your box can handle for next time.
+- **Lighter control panels.** The see-through panels no longer blur the moving picture behind them on 2 GB
+  boxes. They are slightly more solid instead.
+- **Steadier Liquid Dreams.** Frames that were being skipped by a timing slip are no longer skipped.
 
 ## Unchanged
 
-- Energy Flow, Liquid Dreams, Liquid Dreams X and everything else in Nexus.
+- The look of Orbs, Ink Machine, Energy Flow, Liquid Dreams and everything else. When a scene is too heavy
+  for the box, its picture gets a little softer instead of stuttering.
 
 ## Not yet confirmed
 
-- The new Orbs and Ink Machine have not been run on the FXER X3 itself. They lower their own resolution
-  automatically if frames run long.
+- Speed on the truck's own box. The improvement was measured on a test computer.
 
 ## Going back
 
 - The previous build is kept, and the older code can be republished as a new update (Build Nexus workflow,
-  `source_ref` = `before-party-upgrade`). It installs over the top from Settings and keeps your settings.
+  `source_ref` = `before-smoother-party`). It installs over the top from Settings and keeps your settings.

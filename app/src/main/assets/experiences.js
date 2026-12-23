@@ -319,7 +319,7 @@
       if (!running) return;
       raf = requestAnimationFrame(f);
       var targetGap = Math.max(gap, 1000 / (minFps || (HIGH_MEMORY_DEVICE ? 30 : 20)));
-      if (now - last < targetGap) return;
+      if (now - last < targetGap - 4) return;          // slack: screen refreshes land a hair early or late; without it frames were skipped
       last = now;
       if (pendingSize) { pendingSize = false; size(); }
       var t0 = performance.now(); draw(now); renderAtmosphere(now); tuneQuality(now, targetGap, performance.now() - t0);

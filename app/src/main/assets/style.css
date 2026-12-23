@@ -273,7 +273,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 .party-status[data-state="playing"] i { background:#38ffe0;animation:party-status-pulse 1.4s ease-in-out infinite; }
 .party-status[data-state="paused"] { color:#b8a5ff; }
 .party-status[data-state="paused"] i { background:#9874ff; }
-@keyframes party-status-pulse { 50% { opacity:.45;box-shadow:0 0 .2vmin #38ffe0; } }
+@keyframes party-status-pulse { 50% { opacity:.45; } }
 .party-access,.party-exit { min-height:4.3vh;border:1px solid rgba(170,204,238,.18);border-radius:1vmin;background:#0b111a;color:#c6d8e8!important;
   padding:.7vh 1vw;font-size:clamp(10px,1.4vmin,15px)!important;letter-spacing:.12vmin; }
 .party-access:active,.party-icon:active,.party-action:active { transform:scale(.96); }
@@ -882,3 +882,15 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 #nxMusic .nxm-t b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #nxMusic .nxm-t span { font-size: 12px; color: rgba(225, 232, 245, .65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #nxMusic.nxm-playing .nxm-main { box-shadow: 0 0 18px rgba(140, 220, 255, .55); }
+
+/* ---------- No live blur on boxes that can't afford it ----------
+   Frosted glass over a moving picture makes the graphics chip blur the screen again on every frame. 2 GB
+   boxes start without it; stronger ones drop it if Party Mode ever runs slow. The panels are a little more
+   solid instead, so the controls read the same. */
+html.nx-noblur * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.nx-noblur #party .party-header { background: linear-gradient(180deg, rgba(11,17,29,.86), rgba(7,12,21,.76)); }
+html.nx-noblur #party .party-experiences, html.nx-noblur #party .party-modes, html.nx-noblur #party .party-backdrops,
+html.nx-noblur #party .party-atmospheres, html.nx-noblur #party .party-actions { background: rgba(7,12,21,.74); }
+html.nx-noblur #xp.liquid-dreams .ld-dock button { background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02)), rgba(10,12,24,.68); }
+html.nx-noblur #nxMusic { background: rgba(10,12,22,.8); }
+#party.party-idle .party-status i { animation: none; }

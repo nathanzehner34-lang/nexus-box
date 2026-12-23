@@ -12,7 +12,7 @@
   if (!memGb) memGb = Number(navigator.deviceMemory) || 2;
   var HIGH_MEMORY = memGb >= 6;
   // 2 GB boxes get the lighter interface surfaces (no live blur over the animated world).
-  try { if (!HIGH_MEMORY) document.documentElement.classList.add('nx-lite'); } catch (e) {}
+  try { if (!HIGH_MEMORY) document.documentElement.classList.add('nx-lite', 'nx-noblur'); } catch (e) {}
 
   var COMMON = "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nuniform vec2 res;\nuniform float T, bass, mid, high, move, bright, detail, quality;\nuniform vec3 c1, c2, c3, tint;\nfloat hash1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nvec2 hash2(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453);}\nfloat noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash1(i),hash1(i+vec2(1.,0.)),f.x),mix(hash1(i+vec2(0.,1.)),hash1(i+vec2(1.,1.)),f.x),f.y);}\nfloat fbm(vec2 p,float oct){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<6;i++){if(float(i)>=oct)break;v+=a*noise(p);p=m*p+vec2(3.1,1.7);a*=.5;}return v;}\nmat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}\nfloat sdBox(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}\nvec3 finish(vec3 col,vec2 uv){\ncol*=bright;\ncol=col/(1.+col*.32)*1.12;\ncol=pow(max(col,0.),vec3(.95));\ncol*=tint;\ncol*=.72+.28*smoothstep(1.25,.2,length(uv*vec2(.85,1.)));\ncol+=(hash1(gl_FragCoord.xy+fract(T*13.))-.5)/255.*2.;\nreturn clamp(col,0.,1.);\n}\n";
   // Five worlds, each built on its own technique: layered curtains over a mirror lake; a neon tunnel with a
