@@ -36,9 +36,9 @@ assert(java.includes('s.setAllowFileAccessFromFileURLs(true);'), 'the WebView le
 for (const old of ['firetornado', 'bluefire', 'hollowhead', 'cybereye', 'wormhole', 'deepsea', 'robotdj', 'mushroomworld', 'rollercoaster', 'livingskull', 'alienparty', 'neonhighway', 'VX_ORDER', 'vxStart', 'VX_SCENE'])
   assert(!xp.includes(old) && !app.includes("'" + old + "'"), 'old visual removed: ' + old);
 // ---- other sections untouched ----
-assert(xp.includes('function nightDrive()') && xp.includes('var ND_WORLDS = [') && xp.includes('function liquidDreams()') && xp.includes('function beatTracker(opts)'), 'Night Drive, Liquid Dreams and the shared beat tracker remain');
-assert(xp.includes('liquiddreams: liquidDreams, nightdrive: nightDrive'), 'Liquid Dreams and Night Drive still dispatch');
-assert(html.includes('data-act="night"') && html.includes('data-act="party"') && html.includes('data-act="liquiddreams"') && html.includes('data-act="visuals"'), 'home tiles intact');
+assert(xp.includes('function nightDrive()') && xp.includes('var ND_WORLDS = [') && xp.includes('function liquidX()') && xp.includes('function beatTracker(opts)'), 'Night Drive, the Liquid Dreams X launcher and the shared beat tracker remain');
+assert(xp.includes('nightdrive: nightDrive, liquidx: liquidX'), 'Night Drive and Liquid Dreams X still dispatch');
+assert(html.includes('data-act="night"') && html.includes('data-act="party"') && html.includes('data-act="liquidx"') && html.includes('data-act="visuals"'), 'home tiles intact');
 // ---- music feed: six bands for Visuals only, Party feed unchanged ----
 assert(java.includes('Nexus._meter6 && Nexus._meter6(') && java.includes('public void meterDetail(boolean on)') && java.includes('if (meterDetail && now - lastDetail >= 30)'), 'six-band feed is sent while Visuals asks for it');
 assert(java.includes('if (now - lastSend < 80) return;') && java.includes('Nexus._meter && Nexus._meter('), 'the original three-band feed (Party Mode, other sections) is unchanged');

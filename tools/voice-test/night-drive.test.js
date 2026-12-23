@@ -74,7 +74,7 @@ assert(css.includes('#xp.night-drive.nd-idle .nd-ui') && css.includes('opacity: 
   'the controls fade out of the way');
 assert(css.includes('#xp.night-drive.nd-idle #xpClose'), 'the exit button fades with the controls');
 // The experiences either side of it are untouched.
-assert(/function liquidDreams\(\)/.test(exp) && /var XP = window\.XP/.test(exp), 'the existing experiences are intact');
+assert(/function liquidX\(\)/.test(exp) && /var XP = window\.XP/.test(exp), 'the existing experiences are intact');
 assert(fs.existsSync(path.join(assets, 'party.js')), 'Party Mode is untouched');
 
 const browser = process.env.LIQUID_DREAMS_BROWSER || [
@@ -315,8 +315,8 @@ const scenario = `
  document.querySelector("[data-act=party]").click();await wait(900);
  R.party={open:!document.getElementById("party").classList.contains("hidden"),state:window.NexusParty?NexusParty.state().active:null};
  document.querySelector(".party-exit").click();await wait(250);
- document.querySelector("[data-act=liquiddreams]").click();
- R.liquid=await until(()=>XP.active&&XP.current==="liquiddreams",25000);
+ document.querySelector("[data-act=liquidx]").click();
+ R.liquid=await until(()=>XP.active&&XP.current==="liquidx",25000);
  XP.close();await wait(200);
  R.nightModeStillThere=typeof window.Nexus==="object";`;
 
@@ -327,7 +327,7 @@ const scenario = `
     'the home tile launches Night Drive ' + JSON.stringify(run.open));
   assert(run.start.gl, 'the world is running on the GPU ' + JSON.stringify(run.start));
   assert(run.start.world === 'rings', 'it opens in Celestial Rings');
-  assert(run.start.quality === 0 && run.start.glx < 1, '2 GB tier: reduced render scale and detail (' + run.start.glx + ')');
+  assert(run.start.quality === 0 && run.start.governor && run.start.governor.scale < 1 && run.start.governor.every >= 2 && run.start.governor.source === 'first guess from the chip', '2 GB box, unknown chip: starts gently (a reduced picture at a slower steady rate) and tunes itself from there: ' + JSON.stringify(run.start.governor));
   assert(run.moved > 10, 'the journey moves forward on its own (' + run.moved.toFixed(1) + ' m)');
   assert(run.controlsAtStart.present && !run.controlsAtStart.idle, 'controls are there when the journey opens');
   assert(run.faded, 'controls fade away on their own');

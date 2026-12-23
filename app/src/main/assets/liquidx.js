@@ -1,13 +1,16 @@
 /* NEXUS — LIQUID DREAMS X
-   A separate, self-contained visual engine beside the original Liquid Dreams (experiences.js), which is untouched.
-   It has the original's controls (dock, panel, sliders, saved looks, Play All, tap / hold / two-finger touch).
+   The Liquid Dreams engine. It replaced the original Liquid Dreams (which lived in experiences.js): the five
+   scenes kept from it (Ether, Liquid Chrome, Cosmic Melt, Chromatic Flow, Prismatic Depths) were rebuilt
+   here as worlds. Controls: dock, panel, sliders, saved looks, Play All, tap / hold / two-finger touch.
 
    What is in here:
    - RENDERER: its own WebGL canvas. Each world is one small fragment program drawn into a low-resolution
      buffer that also reads its own previous frame (liquid memory, trails, temporal smoothing). A particle
      pass (GPU points), a small bloom chain and a final colour pass follow. Only the world on screen runs.
-   - WORLDS: Mercury (liquid chrome), Prism (iridescent fluid), Fractal Deep (3D fractal flight),
-     Plasma Storm (lightning), Nebula Drift (cosmos), Hypnos (geometry) and Murmuration (particles).
+   - WORLDS: Mercury (flowing molten metal), Prism (iridescent fluid), Fractal Deep (3D fractal flight),
+     Plasma Storm (lightning), Nebula Drift (cosmos), Hypnos (geometry), Murmuration (particles), Ether
+     (silk), Liquid Chrome (a molten mirror under studio lights), Cosmic Melt (melting nebulae), Chromatic
+     Flow (rivers of colour) and Prismatic Depths (endless folded layers).
    - TRANSITIONS: the new world grows through a liquid front while the old one keeps melting in memory.
      Only one world is rendered at a time, so a change costs no more than a normal frame.
    - DIRECTOR: listens to the shared six-band analysis (NXV.musicTick) plus the raw spectrum balance and
@@ -345,7 +348,273 @@ vec2 flow(vec2 uv){
  vec2 g=vec2(n1(uv*1.6+vec2(e,0.)+t)-a,n1(uv*1.6+vec2(0.,e)+t)-a)/e;
  return vec2(g.y,-g.x)*.004*(.5+B1.z)+uv*(.003+B2.x*.006);
 }
-vec3 blendFb(vec3 c,vec3 h,vec2 uv){float k=.84+.05*B3.w;h=fade8(hueTurn(h,.012),k);return c*(1.-k)*6.+h;}` }
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){float k=.84+.05*B3.w;h=fade8(hueTurn(h,.012),k);return c*(1.-k)*6.+h;}` },
+    // ---------------------------------------------------------------- ETHER
+    // Silk in soft light: veils of cloth at six depths, each folding and twisting on its own current. The
+    // folds catch a key light, the weave shows as fine threads, a beam falls through turning dust.
+    { id: 'ether', cost: 1, name: 'Ether', tag: 'Silk in soft light',
+      aff: { bass: -.3, bright: .3, drive: -.6, tempo: -.5, calm: .9, regular: 0, vocal: .7 }, pals: ['ultraviolet', 'rosegold', 'midnight', 'aurora', 'sunset'],
+      src: `
+float mote(vec2 p,float sc,vec2 v){vec2 g=p*sc+v*T;vec2 id=floor(g);vec4 h=texture2D(nz,(id+.5)/256.);vec2 f=fract(g)-.5-(h.gb-.5)*.6;return step(.8,h.r)*exp(-dot(f,f)*90.)*(.5+.5*sin(TR*(1.+h.g*3.)+h.b*30.));}
+vec3 world(vec2 uv){
+ vec2 p=uv*(1.22-EV*.1);float t=T*.5;
+ vec3 c=mix(P0*.55,P1*.2,smoothstep(-.9,.9,p.y*.8-p.x*.3));
+ c+=P1*smoothstep(.4,.85,fbm(p*1.1+vec2(t*.04,0.)))*.1;
+ vec2 lp=p-vec2(-.75,.55);
+ c+=mix(P2,P3,.5)*exp(-dot(lp,lp)*1.2)*(.15+B2.w*.08);
+ float bx=p.x+.62+(p.y-.5)*.55,beam=exp(-bx*bx*4.5)*smoothstep(-.9,.7,p.y);
+ c+=mix(P2,P3,.6)*beam*(.06+B2.w*.05+B3.w*.05);
+ c+=P3*(mote(p,20.,vec2(.02,-.03))+mote(p+3.,34.,vec2(-.015,-.02)))*beam*(.5+B2.z*1.2+B4.z);
+ float glit=0.;
+ for(int i=0;i<5;i++){
+  if(Q<.5&&i>3)break;
+  float fi=float(i),dep=fi/4.;
+  float x=p.x*(.62+.38*dep)+fi*1.9+t*.05;
+  vec2 wv=n2(vec2(x*.3+fi*3.1,t*.1+fi))-.5;
+  float kx=(p.x+1.4-KT*(1.6+fi*.15))*2.4;
+  float sw=exp(-kx*kx)*exp(-KT*1.3)*(.05+B1.x*.05)*X1.x;
+  float y=sin(x*(.7+fi*.08)+t*(.25+fi*.03)+fi*1.7)*(.2+.04*fi)*(.55+.45*MV)+wv.x*.55+(fi-2.)*.27+B1.x*.05*sin(x*1.4+fi)+sw;
+  // the ribbon turns over along its length: it narrows to an edge, then shows its other face
+  float tn=cos(x*.85+t*.22+fi*2.3+wv.y*2.5),ta=sqrt(tn*tn+.03);
+  float w=(.3+.14*n1(vec2(x*.5-t*.15,fi*7.))+B1.z*.03)*(.75+.4*dep)*(.14+.86*ta);
+  float d=(p.y-y)/w;
+  float body=smoothstep(1.,.9,abs(d));
+  float fo=n1(vec2(x*1.1+fi*5.,d*.9+t*.25));
+  float ph=d*(2.7+fi*.3)*(.5+.5*ta)+sin(x*1.5+t*.4+fi*2.1+B1.z)*1.5+(fo-.5)*7.;
+  float dif=.5+.5*cos(ph);
+  float sheen=pow(dif,10.);
+  float face=smoothstep(-.12,.12,tn);
+  vec3 a=mix(ramp(.3+dep*.16),ramp(.7),dif*.6);
+  vec3 b=hueTurn(ramp(.46+.14*sin(fi*2.)),.9+fi*.3);
+  vec3 silk=mix(a,mix(b*.75,b,dif),face*.75+.12);
+  float lit=.1+1.15*pow(dif,1.5)+sheen*.9*(.5+B1.w+B3.w*.5);
+  lit*=.55+.45*smoothstep(1.,.2,abs(d));
+  float near=.62+.38*dep;
+  c=mix(c*(1.-body*.25),silk*lit*near,body*(.74+.2*dif));
+  float rim=(abs(d)-.95)*14.;
+  c+=mix(P2,P3,.6)*exp(-rim*rim)*body*(.1+B1.w*.16+B2.y*.12)*near;
+  glit=max(glit,body*sheen*near);
+ }
+ c+=mix(P3,vec3(1.),.3)*mote(p*vec2(1.,2.6),26.,vec2(.3,0.))*glit*(.25+B1.w*.9+B2.z*.9);
+ if(Q>.5)for(int i=0;i<2;i++){
+  float fi=float(i);
+  float y=sin(p.x*(1.3+fi*.4)-t*(.44+fi*.1)+fi*2.4)*.34+.1*sin(p.x*3.1+t*.6+fi)+(fi-.5)*.4;
+  float dy=abs(p.y-y);
+  c+=mix(P2,hueTurn(P3,1.2+fi),.5)*(exp(-dy*150.)*.2+exp(-dy*28.)*.04)*(.4+B2.w*.4+B1.w*.5+B2.y*.8);
+ }
+ return c*(1.-.25*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return vec2(.0009,0.);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.34);}` },
+    // ---------------------------------------------------------------- LIQUID CHROME
+    // A molten mirror in a photo studio: domes of chrome rise from the pool and merge, and the surface
+    // reflects rows of strip lights, a bright horizon and two coloured panels. Kicks send rings across it.
+    { id: 'chrome', cost: 1, name: 'Liquid Chrome', tag: 'A molten mirror under studio lights',
+      aff: { bass: .6, bright: .2, drive: .3, tempo: .1, calm: -.1, regular: .5, vocal: -.2 }, pals: ['chrome', 'midnight', 'rosegold', 'abyss', 'neon'],
+      src: `
+float hf(vec2 p){
+ float t=T*.3;
+ vec2 w=n2(p*.5+vec2(t*.25,-t*.2))-.5;
+ vec2 q=p+w*(.8+B1.x*.5)*(.5+.5*MV);
+ float h=sin(q.x*1.5+t*.5)*cos(q.y*1.7-t*.4)*.3+sin((q.x+q.y)*2.3+t*.6)*.14;
+ float m=0.;
+ for(int i=0;i<5;i++){
+  if(Q<.5&&i>2)break;
+  float fi=float(i);
+  vec2 cc=vec2(sin(t*(.31+fi*.07)+fi*2.4)*1.15,cos(t*(.27+fi*.05)+fi*1.3)*.55);
+  float r=.24+.12*fract(fi*.618+SEED)+B1.x*.07;
+  vec2 d=q-cc;m+=exp(-dot(d,d)/(r*r));
+ }
+ h+=smoothstep(.15,1.5,m)*.85*(1.+B4.w*.3);
+ float d=length(p-KP*1.1);
+ h+=sin(d*24.-KT*15.)*exp(-d*1.7-KT*2.4)*.06*X1.x;
+ h+=(n1(q*2.1-t*.6)-.5)*.16;
+ if(Q>.5)h+=(n1(q*5.+t)-.5)*.04*(1.+B1.w*2.5);
+ return h;
+}
+vec3 studio(vec3 r){
+ float y=r.y,x=r.x;
+ vec3 c=mix(P0*.3,P1*.4,smoothstep(-1.,0.,y));
+ c=mix(c,P1*.75+P2*.2,smoothstep(-.1,.45,y));
+ c=mix(c,P0*.5,smoothstep(.6,1.,y));
+ float hz=(y-.03)*20.;c+=mix(P3,P2,.25)*exp(-hz*hz)*.9;
+ float sx=x*2.6+sin(T*.04)*.7;
+ float strips=smoothstep(.55,.85,sin(sx*3.1416)*.5+.5)*smoothstep(.16,.28,y)*smoothstep(.95,.62,y);
+ c+=mix(P3,vec3(1.),.3)*strips;
+ float p1=x-.5*sin(T*.07),p2=x+.2-.6*sin(T*.05+2.);
+ c+=hueTurn(P2,2.6)*.8*smoothstep(.2,.05,abs(p1))*smoothstep(-.5,-.2,y)*smoothstep(.1,-.06,y)*(.75+B1.z*.5+B2.y*.6);
+ c+=P2*smoothstep(.14,.03,abs(p2))*smoothstep(-.92,-.62,y)*smoothstep(-.28,-.48,y)*(.75+B2.w*.5);
+ float fl=(y+.62)*6.;c+=hueTurn(P2,-1.6)*.3*exp(-fl*fl);
+ return c;
+}
+vec3 world(vec2 uv){
+ vec2 p=uv*(1.2-EV*.12);
+ float e=.012;
+ float h=hf(p),hx=hf(p+vec2(e,0.)),hy=hf(p+vec2(0.,e));
+ vec3 n=normalize(vec3((h-hx)/e*.62,(h-hy)/e*.62,1.));
+ vec3 v=normalize(vec3(uv*.45,-1.));
+ vec3 r=reflect(v,n);
+ r.xy=rot(.12*sin(T*.03))*r.xy;
+ float fres=pow(1.-max(dot(n,-v),0.),2.5);
+ vec3 c=studio(r)*(.62+.38*smoothstep(-.6,.8,h));
+ vec3 ano=irid(h*1.1+fres*2.2+B4.y+SEED);
+ c+=mix(ano,ano*P2*1.6,.5)*smoothstep(.03,.4,fres)*(.14+B1.z*.14+B3.w*.12)*(.4+.6*dot(c,vec3(.3,.5,.2)));
+ float sp=pow(max(dot(r,normalize(vec3(-.3,.55,.78))),0.),90.);
+ c+=mix(P3,vec3(1.),.4)*sp*(.7+B2.z*.6);
+ if(Q>.5){
+  vec2 gg=p*6.;vec2 gi=floor(gg);vec4 gh=texture2D(nz,(gi+31.5)/256.);
+  vec2 gf=fract(gg)-.5-(gh.gb-.5)*.6;
+  float tw=pow(max(0.,sin(TR*(.9+gh.g*1.2)+gh.r*40.)),6.);
+  float star=exp(-abs(gf.x)*70.-abs(gf.y)*7.)+exp(-abs(gf.y)*70.-abs(gf.x)*7.)+exp(-dot(gf,gf)*500.)*1.5;
+  c+=mix(P3,vec3(1.),.4)*star*tw*step(.5,gh.r)*smoothstep(.45,.9,dot(c,vec3(.3,.5,.2)))*(.5+B2.z*.9);
+ }
+ return c*.9*(1.-.3*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return vec2(0.);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.16);}` },
+    // ---------------------------------------------------------------- COSMIC MELT
+    // Nebulae running like melting light: two gases fold through each other round a star-forming core and
+    // sag downward in long streaks; dust lanes cross them and the brightest gas drips in the picture's memory.
+    { id: 'cosmic', cost: 1, name: 'Cosmic Melt', tag: 'Nebulae melting like liquid light',
+      aff: { bass: .4, bright: -.1, drive: -.2, tempo: -.4, calm: .5, regular: -.3, vocal: .4 }, pals: ['sunset', 'ultraviolet', 'magma', 'abyss', 'rosegold'],
+      src: `
+vec3 world(vec2 uv){
+ vec2 p=rot(T*.006)*uv*(1.1-EV*.12);float t=T*.12;
+ vec2 q=p;q.y+=t*.14;
+ vec2 w=vec2(fbm(q*1.1+vec2(t*.15,0.)),fbm(q*1.1+vec2(4.7,t*.11)));
+ w.x+=.2*sin(q.y*1.7+t*.8)*(.6+B1.x*.5)*MV;
+ vec2 qq=vec2(q.x*1.25,q.y*.6);
+ float n=fbm(qq*1.5+(w-.47)*(2.7+B1.z*.7));
+ float wisp=fbm(qq*2.3-(w-.47)*2.1+2.);
+ float dust=fbm(q*2.7-(w-.47)*1.4+7.);
+ float neb=pow(smoothstep(.3,.72,n),1.3)*(1.+B1.x*.35);
+ float gas2=smoothstep(.4,.6,w.x-w.y*.4+.1*sin(t*.4)+.2);
+ vec3 g1=ramp(.22+n*.6),g2=hueTurn(ramp(.4+n*.45),-1.3);
+ vec3 c=P0*.3+mix(g1,g2,gas2*.75)*neb*1.2;
+ c+=mix(ramp(.5+w.y*.3),hueTurn(P2,-1.3),gas2*.5)*pow(smoothstep(.42,.75,wisp),2.)*.5;
+ c+=ramp(.8+w.x*.2)*pow(smoothstep(.52,.82,n),2.)*(.5+B1.x*.4);
+ float fil=pow(1.-abs(wisp*2.-1.),9.+B1.w*6.);
+ c+=hueTurn(mix(P2,P3,.4),-1.3+gas2*1.3)*fil*neb*(.32+B1.w*.5+B2.y*.5);
+ c*=1.-smoothstep(.46,.7,dust)*.72;
+ vec2 cp=p-vec2(.2*sin(t*.3),.08*cos(t*.37));float cr=length(cp);
+ c+=mix(P2,P3,.6)*(exp(-cr*2.8)*(.2+B1.x*.16)+exp(-cr*13.)*(.25+B2.x*.45))*(.4+neb);
+ float rg=(cr-KT*.75)/.06;c+=hueTurn(P2,-1.3)*exp(-rg*rg)*exp(-KT*2.2)*.4*X1.x*(.3+neb);
+ for(int l=0;l<3;l++){
+  if(Q<.5&&l>1)break;
+  float fl=float(l);vec2 g=(p+vec2(T*.002*(fl+1.),0.))*(2.6+fl*fl*8.)+fl*31.;vec2 id=floor(g);
+  vec4 hh=texture2D(nz,(id+.5)/256.);
+  vec2 f=fract(g)-.5-(hh.gb-.5)*.6;
+  float tw=.6+.4*sin(TR*(1.5+hh.g*4.)+hh.b*40.);
+  float core=exp(-dot(f,f)*(l==0?900.:l==1?240.:300.));
+  float spk=l==0?(exp(-abs(f.x)*60.-abs(f.y)*7.)+exp(-abs(f.y)*60.-abs(f.x)*7.))*.35:0.;
+  c+=mix(P3,irid(hh.g)*.6+.4,.45)*(core*(l==0?1.3:.8)+spk)*step(l==0?.74:.8,hh.r)*tw*(.6+B2.z*1.5+B4.z*.6)*(1.-smoothstep(.46,.7,dust)*.7);
+ }
+ return c*(1.-.2*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return vec2(.0002*sin(uv.y*5.+T*.2),-.0016-B1.x*.0022);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){h=fade8(h,.95);return mix(c,max(c,h*.94),.72);}` },
+    // ---------------------------------------------------------------- CHROMATIC FLOW
+    // Rivers of liquid colour: space is folded twice and marbled into bands that stream across the screen,
+    // each band its own colour, lit like a wet surface, with a slower river showing through underneath.
+    { id: 'chromatic', cost: 2, name: 'Chromatic Flow', tag: 'Rivers of liquid colour',
+      aff: { bass: .1, bright: .4, drive: .3, tempo: .2, calm: 0, regular: .1, vocal: .8 }, pals: ['neon', 'sunset', 'aurora', 'ultraviolet', 'rosegold'],
+      src: `
+float mar(vec2 p,float t,float k,out vec2 w){
+ vec2 a=vec2(fbm(p+vec2(0.,t*.07)),fbm(p+vec2(5.2,1.3)-vec2(t*.06,0.)));
+ w=vec2(fbm(p+k*a+vec2(1.7,9.2)+vec2(t*.05,0.)),fbm(p+k*a+vec2(8.3,2.8)-vec2(0.,t*.045)));
+ return fbm(p+k*w);
+}
+vec3 band(float idx){
+ float sel=.36+.3*mod(idx,2.)+.2*step(.7,fract(idx*.618));
+ return hueTurn(ramp(sel),1.1*sin(idx*1.7+B4.y*3.+SEED*6.));
+}
+vec3 world(vec2 uv){
+ float t=T*.9;
+ vec2 p=uv*(1.15-EV*.1);float r=length(p);
+ float sg=(r-KT*.8)/.16;float surge=exp(-sg*sg)*exp(-KT*2.)*X1.x;
+ p*=1.-surge*.05-B1.x*.035*MV;
+ vec2 tw=rot(.25*sin(t*.03)+B1.z*.12*sin(t*.11))*p;
+ tw+=B1.z*.035*vec2(sin(tw.y*3.+t*.4),cos(tw.x*2.5-t*.35));
+ float fB=fbm(tw*.7+vec2(t*.01,0.)+11.+vec2(sin(t*.05),cos(t*.04))*.6);
+ float bandsB=fB*5.+tw.y*1.2-t*.05;
+ vec3 col=band(floor(bandsB)+40.)*(.1+.12*smoothstep(.3,.7,fB));
+ float k=1.9+B1.x*.26*MV+surge*.18+B2.w*.2;
+ vec2 q=tw*vec2(.8,1.3)+vec2(-t*.03,t*.01);
+ vec2 w;float f=mar(q,t+B4.x*.5,k,w);
+ float nb=3.6+EV*1.2+B2.w*1.6;
+ float bd=(tw.y*1.4+f*2.6+w.x*1.6)*nb*.75-t*.13-B4.x*.3;
+ float idx=floor(bd),fr=fract(bd);
+ vec3 cA=band(idx),cB=band(idx+1.);
+ vec3 liq=mix(cA,cB,smoothstep(.45,1.,fr));
+ liq*=.7+.45*smoothstep(0.,.8,fr);
+ float lines=.5+.5*sin(f*46.+w.y*18.-t*.3);
+ liq*=.86+.22*pow(lines,2.+B1.w*4.);
+ float s1=(1.-fr)*14.;liq*=1.-.55*exp(-s1*s1)-.3*exp(-fr*25.);
+ float fx=fbm(q+vec2(.02,0.)+k*w),fy=fbm(q+vec2(0.,.02)+k*w);
+ vec3 n=normalize(vec3((f-fx)*6.,(f-fy)*6.,1.));
+ float dif=.55+.45*dot(n,normalize(vec3(-.5,.6,.65)));
+ float sp=pow(max(dot(reflect(vec3(0.,0.,-1.),n),normalize(vec3(-.35,.5,.8))),0.),26.);
+ liq*=dif*(.75+.35*smoothstep(.2,.8,f));
+ liq+=mix(cB,P3,.5)*sp*(.34+B2.w*.25+B2.z*.3);
+ float edge=exp(-abs(fr-.06)*(40.+B1.w*40.));
+ liq+=mix(cB,hueTurn(P3,2.6),.4)*edge*(.14+B1.w*.4+B2.z*.3);
+ float body=smoothstep(.2,.42,f+.06*sin(t*.07));
+ col=mix(col,liq,body*(.88+.1*B2.w));
+ col+=liq*.08*(1.-body);
+ col+=mix(P2,P3,.5)*surge*.1;
+ return col*(1.-.22*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return vec2(.0012+B2.w*.001,0.);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.3);}` },
+    // ---------------------------------------------------------------- PRISMATIC DEPTHS
+    // Layers of folded, translucent colour coming toward you without end: each layer is a new fractal
+    // pattern, split into spectrum colours by its depth and slope, and dissolves as it passes the screen.
+    { id: 'prismatic', cost: 2, name: 'Prismatic Depths', tag: 'Endless layers of prismatic colour',
+      aff: { bass: .2, bright: .5, drive: .4, tempo: .3, calm: -.2, regular: .4, vocal: .1 }, pals: ['ultraviolet', 'neon', 'abyss', 'aurora', 'acid'],
+      src: `
+vec3 lay(vec2 p,float t,float sd,float it){
+ vec2 z=p;
+ vec2 c=vec2(.52+.08*sin(t*.045+sd)+B1.z*.02*sin(t*.25+sd*2.),.62+.08*cos(t*.035+sd*1.7));
+ float acc=0.,edge=0.;
+ mat2 R=rot(t*.02+sd+B1.z*.12*sin(t*.12+sd));
+ for(int i=0;i<7;i++){
+  if(float(i)>=it)break;
+  z=abs(R*z)/max(dot(z,z),.06)-c;
+  acc+=exp(-length(z)*2.2);
+  edge+=exp(-abs(z.x*z.y)*(20.+B1.w*30.));
+ }
+ return vec3(acc/it,edge/it,length(z));
+}
+vec3 world(vec2 uv){
+ float t=T*.8;vec2 p=uv;
+ float zt=t*.04+B4.x*.2;
+ float breath=1.+B1.x*.05*MV*sin(t*.9)+B1.x*.03*MV;
+ float it=(Q<.5?3.:Q<1.5?4.:5.)+floor(B2.w*1.3);
+ vec3 col=P0*.3;
+ float hz=fbm(p*.8+vec2(t*.01,-t*.008));
+ col+=mix(P1,hueTurn(P2,2.1),hz)*smoothstep(.4,.8,hz)*.07;
+ for(int L=0;L<3;L++){
+  float fl=float(L);
+  float ph=fract(zt+fl/3.);
+  float sc=exp2(2.3-ph*2.9)*breath;
+  float vis=smoothstep(0.,.25,ph)*smoothstep(1.,.72,ph);
+  float sd=floor(zt+fl/3.)*1.7+fl*2.3+SEED*5.;
+  vec2 q=rot(sd+t*.012*(fl-1.))*p*sc*.5;
+  vec3 ly=lay(q,t,sd,it);
+  float h=ly.x*2.2+ly.z*.35+ph*.6+sd*.13+t*.02+B4.y;
+  vec3 pc=mix(ramp(.25+fract(h)*.6),irid(h)*irid(h)*1.25,.62);
+  pc=mix(pc,hueTurn(ramp(.6+.3*sin(h*3.)),1.2+fl),.25);
+  float dens=smoothstep(.1,.46,ly.x);
+  col=mix(col,col*.22+pc*1.05,dens*vis*.88);
+  col*=1.-vis*(1.-dens)*.42;
+  col+=mix(pc,hueTurn(P3,2.4),.4)*ly.y*vis*(.5+B1.w*.3+B2.z*.5);
+  col+=pc*pow(dens,3.)*vis*(.4+B1.x*.15+B2.x*.25);
+ }
+ col+=mix(P2,hueTurn(P3,2.),.5)*exp(-dot(p,p)*3.)*(.06+B2.w*.07+B2.x*.08);
+ return col*(1.-.25*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return -uv*(.0025+B2.x*.006);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.36);}` }
   ];
 
   // Particles: every point's position is computed on the GPU from four random numbers and the music.
@@ -426,7 +695,7 @@ void main(){
   };
 
   // ==================================================================
-  // SETTINGS — the same controls the original Liquid Dreams has, kept under their own keys
+  // SETTINGS — kept under their own keys
   // ==================================================================
   var RANGES = { speed: [.2, 2], movement: [0, 2], audio: [.3, 2], bass: [.3, 2], colorSpeed: [.25, 3], brightness: [.6, 1.5], detail: [0, 2], complexity: [0, 2] };
   var DEFAULTS = { v: 1, world: 'mercury', color: 'auto', auto: true, speed: 1, movement: 1, audio: 1, bass: 1, colorSpeed: 1, brightness: 1, detail: 1, complexity: 1, lowMotion: false, touch: true };
@@ -446,10 +715,11 @@ void main(){
   function loadSettings() {
     var saved = readJson('ldx.settings', null);
     if (!saved) {
-      // First time here: start from the look already tuned in the original Liquid Dreams (sliders, Low motion,
-      // touch on/off). The original's own saved settings and looks are only read, never changed.
+      // First time here on a box that had the original Liquid Dreams: start from the look tuned there (sliders,
+      // Low motion, touch on/off, and the scene if it is one of the five that moved here). Its old saved
+      // settings are only read, never changed.
       var old = readJson('liquidDreams.settings', null); saved = {};
-      if (old && typeof old === 'object') ['speed', 'movement', 'audio', 'bass', 'colorSpeed', 'brightness', 'detail', 'complexity', 'lowMotion', 'touch'].forEach(function (k) { if (k in old) saved[k] = old[k]; });
+      if (old && typeof old === 'object') { ['speed', 'movement', 'audio', 'bass', 'colorSpeed', 'brightness', 'detail', 'complexity', 'lowMotion', 'touch'].forEach(function (k) { if (k in old) saved[k] = old[k]; }); if (worldIndex(old.env) >= 0) saved.world = old.env; }
     }
     S = normalize(saved);
     presets = readJson('ldx.presets', []); if (!Array.isArray(presets)) presets = [];
@@ -964,7 +1234,7 @@ void main(){
   }
 
   // ==================================================================
-  // UI AND TOUCH — the original Liquid Dreams' dock, controls panel and gestures (same markup and styles)
+  // UI AND TOUCH — dock, controls panel and gestures (the .ld-* styles in style.css)
   // ==================================================================
   var statsOn = false, statsAt = 0, idleTimer = 0, toastTimer = 0, panel = null, clean = false, gestures = {}, pointers = 0;
   var ICONS = {
@@ -999,7 +1269,7 @@ void main(){
       '<button type="button" data-color="auto"><span class="ld-dot ld-dot-sig"></span>Auto (follows the music)</button>' +
       PAL_ORDER.map(function (k) { return '<button type="button" data-color="' + k + '"><span class="ld-dot" style="background:' + swatch(k) + '"></span>' + PALETTES[k].name + '</button>'; }).join('') + '</div>' +
       '<div class="ld-title">Play All</div><div class="ld-play">' +
-      '<div class="ld-play-row" data-play-row="visual"><button type="button" class="ld-play-sw" data-play="visual" aria-pressed="false"></button><span class="ld-play-k">Visual Play All<small>All seven worlds, in order</small></span><div class="ld-play-secs">' +
+      '<div class="ld-play-row" data-play-row="visual"><button type="button" class="ld-play-sw" data-play="visual" aria-pressed="false"></button><span class="ld-play-k">Visual Play All<small>All ' + WORLDS.length + ' worlds, in order</small></span><div class="ld-play-secs">' +
       PLAY_V.map(function (n) { return '<button type="button" data-play-secs="visual:' + n + '">' + (n < 60 ? n + 's' : '1 min') + '</button>'; }).join('') + '</div></div>' +
       '<div class="ld-play-row" data-play-row="color"><button type="button" class="ld-play-sw" data-play="color" aria-pressed="false"></button><span class="ld-play-k">Colour Play All<small>Every palette, world stays</small></span><div class="ld-play-secs">' +
       PLAY_C.map(function (n) { return '<button type="button" data-play-secs="color:' + n + '">' + n + 's</button>'; }).join('') + '</div></div></div>' +
@@ -1236,7 +1506,7 @@ void main(){
     D.world = wi; D.since = now; D.pal = S.color === 'auto' ? pickPalette(wi, '') : S.color; D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
     var pt = WORLDS[wi].particles; if (pt) { D.sha = D.shb = pt.shape < 0 ? 0 : pt.shape; }
     govLoad(WORLDS[wi].id); sizeScene(); worldProg(wi);
-    // the original's styles are scoped to this class: sharing it gives X the same dock, panel and toast
+    // the dock, panel and toast styles in style.css are scoped to this class
     layer.classList.add('liquid-dreams'); var xb0 = document.getElementById('xpClose'); if (xb0) xb0.style.display = 'none';
     buildUi();
     layer.addEventListener('pointerdown', pDown); layer.addEventListener('pointermove', pMove); layer.addEventListener('pointerup', pUp); layer.addEventListener('pointercancel', pCancel);

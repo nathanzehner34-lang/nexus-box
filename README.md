@@ -10,7 +10,8 @@ Open this link in the box's web browser and install the file:
 ## What it does
 - Startup sequence: green system check read out loud, then "Hello, Nathan. Biometrics complete. How may I assist you?"
 - Flowing light-ribbon background
-- Buttons: YouTube (SmartTube), Stremio, Maps, Messages, Party Mode, Trivia Night, Story Mode, Daily Briefing, Intruder Alert, Night Drive, All Apps, Settings
+- Buttons: YouTube (SmartTube), Stremio, Spotify, Maps, Cinema, Party Mode, Liquid Dreams X, Visuals, Environments, Phones, Clock, Live Lyrics, Trivia Night, Night Drive, All Apps, Settings
+- Spotify carries on from the last song by itself when Nexus starts (Settings can turn this off)
 - Tap the green orb to talk to Nexus (Google Gemini, free tier; key goes in Settings on the box, never in this repo)
 
 A new `nexus.apk` is built and published by running the `Build Nexus` workflow (GitHub Actions).

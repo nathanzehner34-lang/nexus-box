@@ -71,18 +71,13 @@ jobs:
           node --check app/src/main/assets/intro.js
           node --check app/src/main/assets/cinema.js
           node --check app/src/main/assets/musicbar.js
-          if [ -f app/src/main/assets/liquidx.js ]; then node --check app/src/main/assets/liquidx.js; node tools/voice-test/liquid-dreams-x.test.js; fi
+          node --check app/src/main/assets/liquidx.js
+          node tools/voice-test/liquid-dreams-x.test.js
           node tools/voice-test/production-visual-upgrade.test.js
           node tools/voice-test/visual-world-packs.test.js
           node tools/voice-test/nexus-visuals.test.js
           node tools/voice-test/visuals-seamless.test.js
-          node tools/voice-test/liquid-dreams-reactivity.test.js
           SOAK_ROUNDS=4 node tools/voice-test/soak-switching.test.js
-          node tools/voice-test/liquid-dreams-development.test.js
-          node tools/voice-test/liquid-dreams-render.test.js
-          node tools/voice-test/liquid-dreams-collection.test.js
-          node --check tools/voice-test/liquid-dreams-playall.test.js
-          node --check tools/voice-test/liquid-dreams-music.test.js
           node tools/voice-test/party-mode-render.test.js
           node tools/voice-test/party-premium.test.js
           node tools/voice-test/party-music.test.js
@@ -96,6 +91,8 @@ jobs:
           node --check tools/voice-test/party-experiences-render.test.js
           node --check tools/voice-test/energy-flow-music.test.js
           node tools/voice-test/night-drive.test.js
+          node tools/voice-test/night-drive-governor.test.js
+          node tools/voice-test/clock-and-startup.test.js
           node tools/voice-test/enchanted-forest.test.js
           node tools/voice-test/night-drive-music.test.js
           node tools/voice-test/night-drive-totality.test.js

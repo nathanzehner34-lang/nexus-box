@@ -23,7 +23,7 @@ assert(!/data-act="ego"|data-act="bgs"|personas\.js|id="photo"/.test(html), 'no 
 for (const gone of ['EGOS', 'EGO_LINES', 'egoLine', 'openEgo', 'setEgo', 'EGO_BGS', 'BGS', 'applyBackground', 'openBackgrounds', 'homeStyle', 'vault', 'egoName', 'skipQuip', 'RIB'])
   assert(!new RegExp('\\b' + gone + '\\b').test(app), gone + ' is removed from the app');
 assert(!/speakAs|PERSONA_VOICES|applyPersonaVoice/.test(java), 'the persona-only Android voice integration is removed');
-assert(!/egoTitle|sayEgo/.test(xp) && xp.includes("N.sayVoiceLine('holo', true)"), 'experiences use the plain Nexus voice line');
+assert(!/egoTitle|sayEgo/.test(xp) && !xp.includes('function holo()'), 'no alter-ego lines, and the Hologram is gone');
 assert(!/egocard|bgcell|style-gold|body\.photo|--ego/.test(css), 'Alter Ego, wallpaper and old button-style CSS is removed');
 assert(app.includes("filter(function (k) { return k !== 'ego'; }).map(function (k) { return k === 'bgs' ? 'env' : k; })"), 'saved home layouts drop Alter Ego and turn Backgrounds into Environments');
 assert(app.includes("case 'env': openEnvironments(); break;") && html.includes('data-act="env"') && html.includes('<script src="env.js"></script>'), 'Environments is wired to the home screen and the engine is loaded');

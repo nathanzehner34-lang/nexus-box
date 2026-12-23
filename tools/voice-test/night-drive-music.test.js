@@ -133,10 +133,12 @@ assert(rg / (W * Hh) > 3, 'the forest keeps its emerald and cyan cast');
 // ---------- C. cost ----------
 const uw = { pulseT: [.3, .9, 1.5, 2.2], pulseS: [1, .8, .9, .7], kick: .6, bass: .6, mids: .5, highs: .5, hat: .5, energy: .5, drift: 1.3 };
 const wMain = measure(null, ['rings', 'cosmic', 'forest'], uw, 512, 300, 'main'), wSky = measure(null, ['rings', 'cosmic', 'forest'], uw, 512, 300, 'sky');
-// Per frame: the main pass plus half the sky pass (the sky is redrawn every other frame), scaled by each
-// world's render scale against the old 0.7. Budget: no more GPU work per frame than Liquid Dreams' heaviest
-// experience (Deep Flow, ~1540 per pixel at 0.72), which already runs on the box.
-const GLX = {}; exp.replace(/id: '(\w+)', name: '[^']+', frag: \w+, glx: ([\d.]+)/g, (m, id, g) => { GLX[id] = +g; });
+// Per frame: the main pass plus half the sky pass (the sky is redrawn every other frame), at the size the
+// governor starts each world at on a 2 GB box with an unknown chip (it then measures and adjusts), against
+// the old fixed 0.7. Budget: no more GPU work per frame than the original Liquid Dreams' heaviest scene
+// (Deep Flow, ~1540 per pixel at 0.72), which ran on the box.
+const LEVELS = JSON.parse((exp.match(/var ND_LEVELS = (\[[^\]]+\])/) || [])[1].replace(/(^|[^\d])\./g, '$10.'));
+const GLX = {}; exp.replace(/id: '(\w+)', name: '[^']+', frag: \w+, cost: (\d+)/g, (m, id, c) => { GLX[id] = LEVELS[4 - +c]; });
 for (const w of ['rings', 'cosmic', 'forest']) {
   const frame = (wMain[w].mean + wSky[w].mean / 2) * Math.pow(GLX[w] / .7, 2);
   note(w + ' work per frame: main ' + wMain[w].mean.toFixed(0) + ' + sky ' + wSky[w].mean.toFixed(0) + '/2 at scale ' + GLX[w] + ' = ' + frame.toFixed(0) + ' (budget 1600)');

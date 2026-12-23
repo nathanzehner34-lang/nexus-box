@@ -11,21 +11,24 @@ const workflow = fs.readFileSync(__dirname + '/../../.github/workflows/build.yml
 const gallery = app.slice(app.indexOf('var VISUALS = ['), app.indexOf('];', app.indexOf('var VISUALS = [')) + 2);
 const galleryIds = Array.from(gallery.matchAll(/\['([^']+)'/g), match => match[1]);
 
-assert(html.includes('data-act="liquiddreams"') && app.includes("case 'liquiddreams': openExperience(name);"), 'Liquid Dreams is a home-screen experience');
-assert(app.includes("pref('homeVer') === '4'") && app.includes("'liquiddreams'") && app.includes("'5'"), 'existing custom home layouts gain Liquid Dreams without resetting preferences');
+const ldx = fs.readFileSync(base + 'assets/liquidx.js', 'utf8');
+assert(!html.includes('data-act="liquiddreams"') && !html.includes('data-act="holo"') && html.includes('data-act="liquidx"'), 'one Liquid Dreams tile (X); the original and the Hologram are off the home screen');
+assert(app.includes("case 'liquiddreams': case 'liquidx': openExperience('liquidx'); break;") && !/case 'holo'/.test(app) && !app.includes('Hologram projection online'), 'the old Liquid Dreams name opens X and the Hologram route and voice line are gone');
+assert(app.includes("pref('homeVer') === '8'") && app.includes("k !== 'liquiddreams' && k !== 'holo'") && app.includes("setPref('homeVer', '9')"), 'existing custom home layouts drop the two removed tiles without resetting preferences');
 assert.deepStrictEqual(galleryIds, ['clip_mix', 'clip_coins', 'clip_skulls', 'clip_cityfire', 'clip_inferno', 'clip_serpent', 'clip_idol', 'clip_frenzy', 'clip_run', 'clip_collapse', 'clip_printer', 'clip_benjamin', 'clip_freshcash', 'clip_darkvalley'], 'the Visuals catalog lists the six new themes in order');
 assert(xp.includes('function isVisual(name)') && /NXV\.start\(name[,)]/.test(xp) && !xp.includes('VX_ORDER'), 'Visuals themes dispatch to the new engine and the old one is gone');
 assert(galleryIds.length === new Set(galleryIds).size, 'the gallery has no duplicate or stale selection entries');
 assert(xp.includes('function renderAtmosphere(now)') && xp.includes('renderAtmosphere(now);'), 'the utility experiences keep their atmospheric pass');
 for (const family of ['space','fluid','prism','organic','neon']) assert(xp.includes(family + ': ['), family + ' atmosphere family is retained');
 assert(xp.includes('HIGH_MEMORY_DEVICE ? 0.9 : 0.8') && xp.includes('HIGH_MEMORY_DEVICE ? 88 : 30'), 'experiences adapt resolution and detail to device memory');
-assert(xp.includes('function liquidDreams()') && xp.includes('liquiddreams: liquidDreams'), 'Liquid Dreams is independently registered');
-for (const env of ['deepflow','iridescence','ether','chrome','cosmic','organic']) assert(xp.includes("id: '" + env + "'") && xp.includes('data-env="'), env + ' Liquid Dreams environment exists and is selectable');
-for (const color of ['midnight','deepteal','violet','chrome','iridescent','aurora','obsidian','arctic','signature']) assert(xp.includes(color + ': {') || xp.includes("'" + color + "'"), color + ' colour mode exists');
-assert(!xp.includes('data-color="music"') && !xp.includes('Music Reactive</button>'), 'the separate Music Reactive colour option is removed');
-for (const setting of ['speed','movement','audio','bass','colorSpeed','brightness','detail','complexity']) assert(xp.includes("slider('" + setting + "'"), setting + ' controller is present');
-for (const action of ['next','shift','controls','shuffle','lowmotion','clean','touch','save','reset','exit']) assert(xp.includes("case '" + action + "'"), action + ' control is connected');
-assert(xp.includes('liquidDreams.settings') && xp.includes('liquidDreams.presets') && xp.includes('p.settings'), 'Liquid Dreams settings and named presets persist');
+assert(!xp.includes('function liquidDreams()') && !xp.includes('function holo()') && !xp.includes('LIQUID_DREAMS_SHADER') && xp.includes('liquidx: liquidX'), 'the original Liquid Dreams and the Hologram are removed; X is registered');
+for (const world of ['ether','chrome','cosmic','chromatic','prismatic']) assert(ldx.includes("{ id: '" + world + "'"), world + ' moved into Liquid Dreams X as a world');
+for (const gone of ['deepflow','iridescence','organic']) assert(!ldx.includes("id: '" + gone + "'") && !xp.includes("id: '" + gone + "'"), gone + ' was deleted with the original');
+for (const setting of ['speed','movement','audio','bass','colorSpeed','brightness','detail','complexity']) assert(ldx.includes("slider('" + setting + "'"), setting + ' controller is present');
+for (const action of ['next','shift','controls','shuffle','lowmotion','clean','touch','save','reset','exit']) assert(ldx.includes("case '" + action + "'"), action + ' control is connected');
+assert(ldx.includes('ldx.settings') && ldx.includes('ldx.presets'), 'Liquid Dreams X settings and named looks persist');
+assert(xp.includes('function ndGovernor(') && xp.includes('}, 60, 20, gov);') && xp.includes('var ND_LEVELS = ['), 'Night Drive tunes its own sharpness and frame rate');
+assert(xp.includes("var STY = ['HORIZON', 'CHRONOGRAPH', 'ORBIT', 'EDITORIAL']") && xp.includes("root.className = 'nx-clock'"), 'the clock has its four vector faces');
 
 for (const mode of ['pulse','wave','vortex','chaos','ripple']) assert(party.includes("'" + mode + "'"), mode + ' Party mode remains available');
 assert(!party.includes("'chrome'") && !html.includes('data-mode="chrome"'), 'Liquid Chrome is removed from Party Mode');

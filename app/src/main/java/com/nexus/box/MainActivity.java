@@ -838,6 +838,52 @@ public class MainActivity extends Activity {
         }, 3500);
     }
 
+    // START-UP MUSIC: when Nexus starts, Spotify carries on from the last song by itself, with nothing to tap
+    // and without its screen opening. After a cold boot Spotify can take a while to load and sign in (longer
+    // still while the box is finding its internet), so one press of play is often lost. This keeps trying
+    // for about a minute and a half: it plays through Spotify's own background connection the moment that
+    // connects, presses Spotify's play button in between, and stops as soon as sound is really playing.
+    // Play is not play/pause, so a repeated press can never pause the music. Touching any music control,
+    // or opening another app from Nexus, cancels it: it never overrides what the driver just did.
+    private boolean bootMusicOn = false;
+    private int bootMusicTries = 0;
+    private final Runnable bootMusicTick = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            if (!bootMusicOn) return;
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am.isMusicActive() || (spPlaying && System.currentTimeMillis() - spTime < 4000)) { bootMusicOn = false; return; }
+                if (bootMusicTries++ >= 30) { bootMusicOn = false; return; }
+                if (hasFocus) { bootMusicTries--; ui.postDelayed(this, 1500); return; }   // Nexus is speaking: wait for it
+                boolean sent = false;
+                try {
+                    if (spotifyWarm != null && spotifyWarm.isConnected()) {
+                        new MediaController(MainActivity.this, spotifyWarm.getSessionToken()).getTransportControls().play();
+                        sent = true;
+                    } else if (System.currentTimeMillis() - spotifyWarmAt > 12000) warmSpotify();   // a connection that never answered: ask again
+                } catch (Exception ignored) {}
+                if (!sent) {
+                    try {
+                        MediaController c = activeController();
+                        if (c != null) { c.getTransportControls().play(); sent = true; }
+                    } catch (Exception ignored) {}
+                }
+                if (!sent || bootMusicTries % 3 == 0) {
+                    if (!spotifyMediaButton(KeyEvent.KEYCODE_MEDIA_PLAY) && !sent) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY);
+                }
+            } catch (Throwable ignored) {}
+            ui.postDelayed(this, 3000);
+        }
+    };
+    private void startBootMusic() {
+        try { if (((AudioManager) getSystemService(Context.AUDIO_SERVICE)).isMusicActive()) return; } catch (Exception ignored) {}
+        bootMusicOn = true; bootMusicTries = 0;
+        if (spotifyWarm == null || !spotifyWarm.isConnected()) { if (System.currentTimeMillis() - spotifyWarmAt > 12000) warmSpotify(); }
+        ui.removeCallbacks(bootMusicTick); ui.post(bootMusicTick);
+    }
+    private void cancelBootMusic() { bootMusicOn = false; ui.removeCallbacks(bootMusicTick); }
+
     private boolean spotifyMediaButton(int code) {
         try {
             getPackageManager().getPackageInfo("com.spotify.music", 0);
@@ -853,6 +899,7 @@ public class MainActivity extends Activity {
 
     // Starts Spotify's background service (no screen) so the app is already loaded when you tap it.
     private android.media.browse.MediaBrowser spotifyWarm = null;
+    private long spotifyWarmAt = 0;
     private void warmSpotify() {
         try { getPackageManager().getPackageInfo("com.spotify.music", 0); } catch (Exception e) { return; }
         try {
@@ -871,10 +918,11 @@ public class MainActivity extends Activity {
             holder[0] = new android.media.browse.MediaBrowser(this,
                     new ComponentName("com.spotify.music", "com.spotify.mobile.android.service.media.browser.SpotifyBrowserService"),
                     new android.media.browse.MediaBrowser.ConnectionCallback() {
-                        @Override public void onConnected() { }
-                        @Override public void onConnectionFailed() { }
+                        @Override public void onConnected() { if (bootMusicOn) { ui.removeCallbacks(bootMusicTick); ui.post(bootMusicTick); } }
+                        @Override public void onConnectionFailed() { if (spotifyWarm == holder[0]) spotifyWarm = null; }
                     }, null);
             spotifyWarm = holder[0];
+            spotifyWarmAt = System.currentTimeMillis();
             spotifyWarm.connect();
         } catch (Throwable ignored) {}
         ui.removeCallbacks(spotifyRewarm); ui.postDelayed(spotifyRewarm, 8 * 60 * 1000L);
@@ -1873,6 +1921,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean launchApp(String namesCsv) {
+            if (!namesCsv.toLowerCase(Locale.ROOT).contains("spotify")) ui.post(MainActivity.this::cancelBootMusic);   // another app was opened: leave its sound alone
             String[] hit = launchCache.get(namesCsv);
             if (hit != null) { try { startComponent(hit[0], hit[1]); return true; } catch (Exception e) { launchCache.remove(namesCsv); } }
             // Spotify is usually the very first thing tapped, often before the background app-label
@@ -2128,6 +2177,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void media(String action) {
             ui.post(() -> {
+                cancelBootMusic();   // the driver is using the music controls: start-up music stops trying
                 MediaController c = activeController();
                 try {
                     if (c != null) {
@@ -2171,6 +2221,10 @@ public class MainActivity extends Activity {
         // Start the music where it left off (used at start-up and by the music buttons)
         @JavascriptInterface
         public void musicResume() { ui.post(MainActivity.this::resumeMusic); }
+
+        // Start-up only: keeps at it until Spotify is really playing (see startBootMusic)
+        @JavascriptInterface
+        public void musicOnStart() { ui.post(MainActivity.this::startBootMusic); }
 
         @JavascriptInterface
         public boolean isMusicActive() {

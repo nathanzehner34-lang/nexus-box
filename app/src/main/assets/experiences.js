@@ -1,4 +1,4 @@
-/* NEXUS experiences: Hologram, Clock, Lyrics, Webcams, Liquid Dreams and Night Drive.
+/* NEXUS experiences: Clock, Lyrics, Webcams, Night Drive and the Liquid Dreams X launcher.
    The Visuals themes are in visuals.js and are started from here (XP.open).
    Loaded only the first time one is opened. Each one only draws while it is on screen. */
 (function () {
@@ -121,7 +121,7 @@
   // ---- Graphics-chip (WebGL) visuals: the sharpest, smoothest look for the least effort ----
   var glc = null, gl = null, GLX = 1.25, glBuf = null, glProgs = {}, glPending = {};
   var atmosphereCanvas = null, atmosphereCtx = null, atmosphereParticles = [], atmosphereProfile = null, atmosphereLast = 0;
-  // Atmosphere layer for the utility experiences (Hologram, Clock, Lyrics, Webcams use the neon family).
+  // Atmosphere layer for the utility experiences (Clock, Lyrics, Webcams use the neon family).
   var ATMOSPHERE_PROFILES = {
     space: [[], 212, 0],
     fluid: [[], 184, 1],
@@ -149,7 +149,7 @@
   function resetAtmosphere(name) {
     // The five Visuals carry their own complete lighting, so no overlay is drawn over them.
     if (isVisual(name)) { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
-    if (name === 'liquiddreams' || name === 'nightdrive' || name === 'liquidx') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
+    if (name === 'nightdrive' || name === 'liquidx' || name === 'clockface') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
     atmosphereProfile = ATMOSPHERE_PROFILES[atmosphereFamily(name)]; atmosphereLast = 0;
     ensureAtmosphere();
     var seed = 271 + String(name).split('').reduce(function (n, c) { return (n * 33 + c.charCodeAt(0)) >>> 0; }, 0), count = HIGH_MEMORY_DEVICE ? 88 : 30;
@@ -312,12 +312,14 @@
   function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
   function every(fn, ms) { var t = setInterval(fn, ms); timers.push(t); return t; }
   function text(id, v) { $(id).innerHTML = v || ''; }
-  function loop(draw, fps, minFps) {
+  function loop(draw, fps, minFps, pace) {
     var gap = 1000 / (fps || 30);
     curDraw = draw;
     function f(now) {
       if (!running) return;
       raf = requestAnimationFrame(f);
+      // a pacer (Night Drive's governor) decides by itself which screen refreshes are drawn and at what size
+      if (pace) { if (!pace.tick(now)) return; last = now; draw(now); return; }
       var targetGap = Math.max(gap, 1000 / (minFps || (HIGH_MEMORY_DEVICE ? 30 : 20)));
       if (now - last < targetGap - 4) return;          // slack: screen refreshes land a hair early or late; without it frames were skipped
       last = now;
@@ -334,1171 +336,6 @@
 
 
 
-
-  var LIQUID_DREAMS_SHADER = `
-uniform float envA, envB, envMix, flowT, bassL, midL, highL, moveAmt, detailAmt, complexity, brightness, quality;
-uniform vec3 palN0, palN1, palN2, palN3, palO0, palO1, palO2, palO3;
-uniform vec2 gravPos;
-uniform float gravStr, gravSpin, touchHue, spectral, spectralO, colorPhase, energyL, kickL, hatL;
-uniform vec4 colorWave;
-// musX: snare, build-up, drop, seconds since the last kick (drives rings and pulses that travel outward)
-uniform vec4 musX;
-// ldPush: forward progress that each kick adds to, eased (it only ever moves on, so nothing jumps back)
-uniform float ldPush;
-// the palette each pixel uses: the new one inside a spreading colour wave, the previous one outside it
-vec3 pal0, pal1, pal2, pal3;
-float OCT, SPEC;
-vec2 hash2LD(vec2 p){p=vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3)));return fract(sin(p)*43758.5453);}
-float fbmLD(vec2 p,float oct){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<6;i++){if(float(i)>=oct)break;v+=a*noise(p);p=m*p+vec2(3.1,1.7);a*=.5;}return v;}
-vec3 rainbowLD(float x){return clamp(abs(fract(x+vec3(0.,.6667,.3333))*6.-3.)-1.,0.,1.);}
-// Palette ramp. Spectral palettes re-hue the ramp while keeping its brightness, so detail survives.
-vec3 rampLD(float x){
- // with music the ramp leans toward the palette's brighter colours, rolling with the colour flow
- // (the music's lean stops short of the pale highlight stop, so it brings colour rather than white)
- x=clamp(x+touchHue*.22+.035*sin(colorPhase*6.2832+x*3.)+.09*energyL*(.5+.5*sin(colorPhase*12.566+x*4.))*(1.-smoothstep(.5,.8,x)),0.,1.);
- vec3 c=mix(pal0,pal1,smoothstep(0.,.4,x));c=mix(c,pal2,smoothstep(.35,.75,x));c=mix(c,pal3,smoothstep(.72,1.,x));
- float sp=clamp(SPEC,0.,1.);
- if(sp>.002){
-  vec3 rb=rainbowLD(x*1.3+colorPhase);
-  float L=dot(c,vec3(.299,.587,.114)),Lr=dot(rb,vec3(.299,.587,.114));
-  vec3 tinted=rb*(L/max(Lr,.08))*1.08+c*.12;
-  c=mix(c,tinted,sp);
- }
- return c;
-}
-float particlesLD(vec2 p,float t,float scale,float drift){vec2 g=p*scale+vec2(t*drift*.5,t*drift);vec2 id=floor(g),f=fract(g)-.5;vec2 h=hash2LD(id);float on=step(.86-detailAmt*.07,h.x);vec2 o=(h-.5)*.6+.12*vec2(sin(t*.7+h.y*6.),cos(t*.5+h.x*6.));float tw=.55+.45*sin(t*1.3+h.y*30.);return on*smoothstep(.09,.0,length(f-o))*tw;}
-// Hue rotation about the grey axis: a palette colour's neighbours and complements at the same brightness.
-vec3 hueRotLD(vec3 c,float a){vec3 k=vec3(.57735);float ca=cos(a);return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca);}
-// A second colour family that harmonises with the palette: its ramp turned round the colour wheel.
-vec3 accLD(float x,float a){return max(hueRotLD(rampLD(x),a),0.);}
-// Sparkles: tiny points of light that twinkle (dens = share of cells lit).
-float sparkLD(vec2 p,float t,float sc,vec2 drift,float dens){vec2 g=p*sc+drift*t;vec2 id=floor(g);vec2 h=hash2LD(id);if(h.x<1.-dens)return 0.;vec2 f=fract(g)-.5-(h-.5)*.6;float tw=.5+.5*sin(t*(2.+h.y*3.)+h.x*40.);return exp(-dot(f,f)*(160.+h.y*120.))*(.35+.65*tw*tw);}
-// Out-of-focus motes close to the viewer: soft discs drifting slowly, a strong depth cue for little cost.
-float bokehLD(vec2 p,float t,float sc,vec2 drift){vec2 g=p*sc+drift*t;vec2 id=floor(g);vec2 h=hash2LD(id+17.);if(h.x<.8)return 0.;vec2 f=fract(g)-.5-(h-.5)*.5;float r=.12+.12*h.y;return smoothstep(r,r*.55,length(f))*(.6+.4*sin(t*.4+h.y*20.));}
-// A ring of pressure leaving the centre after each kick: 1 on the ring front, fading as it spreads.
-float kickRingLD(float r,float speed,float width){float ka=musX.w;return exp(-pow((r-ka*speed)/width,2.))*exp(-ka*1.8);}
-mat2 rotLD(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
-// DEEP FLOW: ink dispersing through deep water. Two inks (the palette's and a neighbouring hue) swirl
-// through each other under caustic light and slanting shafts from the surface; particles hang at three
-// depths and drift with the current. Bass billows the ink, mids stir it, treble lights the particles,
-// the snare sends a bioluminescent flash along the ink's lit edges.
-vec3 deepFlowLD(vec2 p,float t){
- float sw=.55+moveAmt*.55+bassL*.3;
- vec2 q=p*1.2+vec2(0.,t*.035);
- vec2 a=vec2(fbmLD(q+vec2(0.,t*.06),OCT),fbmLD(q+vec2(5.2,1.3)-vec2(t*.05,0.),OCT));
- vec2 b=vec2(fbmLD(q+sw*1.9*a+vec2(1.7,9.2)+t*.04,OCT),fbmLD(q+sw*1.9*a+vec2(8.3,2.8)-t*.03,OCT));
- vec2 wq=q+(sw*2.1+midL*.35)*b;
- float d=fbmLD(wq,OCT),d2=fbmLD(wq+vec2(.035,.05),OCT);
- // deep water: darker below, caustic light dancing near the surface, shafts slanting down
- vec3 bg=mix(pal0*.35,pal1*.4,smoothstep(-.9,.9,p.y));
- float cn=noise(p*vec2(4.4,2.8)+vec2(t*.16,t*.1)+a*1.6);
- bg+=rampLD(.8)*pow(1.-abs(cn*2.-1.),7.)*smoothstep(-.1,.9,p.y)*(.08+highL*.12);
- float shafts=0.;
- for(int i=0;i<2;i++){float fi=float(i);float x=p.x*.8+p.y*(.35+fi*.08)+sin(t*(.05+fi*.02)+fi*2.)*.25-.35+fi*.42;
-  shafts+=pow(max(0.,1.-abs(x)*(3.5-fi*.6)),4.)*(.55+.45*noise(vec2(x*3.,t*.15+fi)));}
- bg+=rampLD(.72)*shafts*smoothstep(-.8,.9,p.y)*(.07+energyL*.07);
- // far ink, out of focus, gives the water depth behind the main plume
- float back=fbmLD(p*.55+vec2(t*.015,-t*.01)+a*.4,2.);
- bg+=mix(rampLD(.45),accLD(.5,-1.05),.5)*smoothstep(.45,.8,back)*.17;
- // the ink
- float ink=smoothstep(.3,.68,d),core=smoothstep(.62,.95,d);
- float lit=clamp((d2-d)*14.,-1.,1.);
- float two=smoothstep(-.12,.12,b.x-a.y+.12*sin(t*.06));
- vec3 inkA=mix(rampLD(.32+b.x*.3),rampLD(.6+a.y*.25),clamp(length(b-a)*1.6,0.,1.));
- vec3 inkB=accLD(.5+b.y*.32,1.05);
- vec3 col=mix(bg,mix(inkA,inkB,two*.6)*(.72+.65*max(lit,0.)),ink*.92);
- col=mix(col,pal0*.12,core*.5);
- float edge=pow(max(lit,0.),2.)*ink*(1.-core);
- col+=(rampLD(.9)*.22+accLD(.72,1.05)*(highL*.3+musX.x*.7))*edge;
- col+=rampLD(.85)*pow(clamp(b.y*1.15-.2,0.,1.),4.)*ink*.18;
- // particles at three depths, carried by the current
- vec2 adv=(a-.5)*.3;
- col+=sparkLD(p+adv,t,26.,vec2(.05,.12),.07+highL*.09)*(rampLD(.9)*.45+accLD(.8,1.05)*hatL*.9)*detailAmt;
- col+=sparkLD(p*.7+adv*.5+3.,t*.7,14.,vec2(.03,.07),.05)*rampLD(.75)*.25*detailAmt;
- col+=bokehLD(p+adv*1.6,t,3.4,vec2(.02,.05))*mix(rampLD(.7),accLD(.7,1.05),.4)*(.05+energyL*.05+kickL*.07);
- return col;
-}
-// IRIDESCENCE: translucent liquid glass with thin-film colour
-float glassHLD(vec2 p,float t){float h=0.;for(int i=0;i<7;i++){float fi=float(i);if(fi>=5.+complexity*2.)break;vec2 c=vec2(sin(t*(.07+fi*.017)+fi*1.9)*.7,cos(t*(.06+fi*.013)+fi*2.7)*.36);float r=.1+.15*fract(fi*.618+.2)+.04*sin(fi*2.1+t*.09)+bassL*.04*moveAmt;vec2 d=p-c;h+=exp(-dot(d,d)/(r*r));}return h+(.08*moveAmt+midL*.06)*(noise(p*1.7+vec2(t*.05,-t*.04))-.5);}
-vec3 glassBgLD(vec2 q,float t){
- vec3 c=pal0*.45+pal1*.22*smoothstep(-.9,.9,q.y);
- c+=rampLD(.55)*pow(.5+.5*sin(q.x*2.2+q.y*3.1+t*.03),8.)*.16;
- c+=rampLD(.75)*pow(.5+.5*sin(q.x*-3.4+q.y*1.3-t*.025+1.),14.)*.12;
- c+=rampLD(.65)*exp(-dot(q-vec2(.5,.22),q-vec2(.5,.22))*2.4)*.26;
- c+=rampLD(.88)*exp(-dot(q+vec2(.55,.18),q+vec2(.55,.18))*3.2)*.2;
- return c;
-}
-// micro-bubbles rising behind the big glass bubbles: a rainbow rim and a pin-point glint each
-vec3 microBubblesLD(vec2 p,float t){
- vec3 o=vec3(0.);
- for(int l=0;l<2;l++){float fl=float(l);float sc=9.+fl*7.;
-  vec2 g=p*sc+vec2(sin(t*.1+fl)*.5,-t*(.12+fl*.08));vec2 id=floor(g);vec2 h=hash2LD(id+fl*13.);
-  if(h.x<.91)continue;
-  vec2 f=fract(g)-.5-(h-.5)*.5;f.x+=.06*sin(t*.9+h.y*20.);
-  float rr=.08+.07*h.y,d=length(f);
-  float rim=exp(-abs(d-rr)*(70.+fl*30.));
-  vec3 film=.5+.5*cos(6.2832*(atan(f.y,f.x)*.16+h.y+t*.05+vec3(0.,.33,.67)));
-  o+=(mix(rampLD(.95),film,.5)*rim*.35+vec3(1.)*exp(-dot(f-vec2(-.35,.4)*rr,f-vec2(-.35,.4)*rr)*4000.)*.5)*(1.-fl*.35);}
- return o*detailAmt;
-}
-vec3 iridescenceLD(vec2 p,float t){
- float e=.008,h=glassHLD(p,t),hx=glassHLD(p+vec2(e,0.),t),hy=glassHLD(p+vec2(0.,e),t);
- vec2 g=vec2(hx-h,hy-h)/e;
- float mask=smoothstep(.5,.55,h);
- g+=highL*detailAmt*.25*vec2(sin(p.y*38.+t*1.6),cos(p.x*34.-t*1.4))*mask;
- // each kick sends a ripple ring across the glass from the centre
- {float rr=length(p);g+=p/max(rr,.01)*sin((rr-musX.w*.9)*55.)*kickRingLD(rr,.9,.09)*2.2*mask;}
- vec3 n=normalize(vec3(-g*.28,1.));
- float fres=pow(1.-n.z,1.2);
- // distant coloured lights behind the glass, out of focus (seen directly and bent by the bubbles)
- vec3 lightC=mix(rampLD(.8),accLD(.75,2.1),.5);
- vec3 bg=glassBgLD(p,t)+lightC*bokehLD(p,t,2.6,vec2(.012,.02))*.22;
- vec2 o=n.xy*.32;
- vec3 refr=vec3(glassBgLD(p-o*1.08,t).r,glassBgLD(p-o,t).g,glassBgLD(p-o*.92,t).b)*1.25+lightC*bokehLD(p-o,t,2.6,vec2(.012,.02))*.28;
- refr*=mix(vec3(1.),rampLD(.8),.2);
- // the thin film swirls inside each bubble; the mids stir it faster
- float swirl=noise(p*3.2+vec2(t*.08,-t*.05)+g*.05)*(.6+midL*.8);
- vec3 film=.5+.5*cos(6.2832*(h*.6+fres*1.6+swirl+musX.x*.18+t*.012+vec3(0.,.33,.67)));
- vec3 rim=mix(rampLD(.9),film*rampLD(.95)*1.5,.28)*pow(fres,1.5)*1.6;
- float spec=pow(max(dot(reflect(-normalize(vec3(-.45,.55,.7)),n),vec3(0.,0.,1.)),0.),30.)*.6;
- float soft=pow(max(dot(reflect(-normalize(vec3(-.4,.6,.7)),n),vec3(0.,0.,1.)),0.),9.)*.14;
- float caust=pow(max(0.,1.-length(n.xy)*2.4),4.)*smoothstep(.65,1.3,h)*.22;
- // the film itself: marbled bands of colour swirling across each bubble like oil on a soap film
- float marb=sin((swirl*3.+h*2.2+fres*2.)*3.1416+noise(p*6.+vec2(-t*.1,t*.07))*2.);
- vec3 filmBody=mix(film,film*mix(rampLD(.75),accLD(.7,2.),.5+.5*marb)*1.7,.55);
- vec3 glass=refr*.55+filmBody*(.2+.32*smoothstep(-.3,1.,marb)+.25*fres)+rim+rampLD(.9)*caust+(spec+soft)*(mix(vec3(1.),pal3,.3)*.8+rampLD(.62)*highL*.3);
- glass+=rampLD(.98)*(smoothstep(.5,.515,h)-smoothstep(.515,.57,h))*.35;
- float shadow=smoothstep(.25,.6,glassHLD(p+vec2(-.05,.07),t))*(1.-mask);
- return mix(bg*(1.-shadow*.45)+microBubblesLD(p,t),glass,mask);
-}
-// ETHER: floating silk ribbons in soft atmospheric light. Far silk hangs out of focus behind; a beam of
-// light falls through dust motes; each ribbon shades along its length into a neighbouring hue, its
-// folds catch the light, and after every kick a swell runs along it.
-vec3 etherLD(vec2 p,float t){
- vec3 col=mix(pal0*.25,pal1*.16,smoothstep(-.9,.9,p.y*.8-p.x*.25));
- col+=rampLD(.6)*smoothstep(.4,.8,fbmLD(p*1.1+vec2(t*.02,0.),3.))*.07;
- col+=rampLD(.8)*exp(-dot(p-vec2(-.55,.42),p-vec2(-.55,.42))*1.6)*.14;
- // far silk, out of focus
- for(int i=0;i<2;i++){float fi=float(i);float y=sin(p.x*(.6+fi*.2)+t*(.07+fi*.03)+fi*3.)*.3+.25-fi*.55;
-  col+=mix(rampLD(.45),accLD(.55,1.2),.5)*exp(-pow((p.y-y)/.16,2.))*.07;}
- // a beam of light falling from the upper left, with dust turning in it
- float bx=p.x+.55+(p.y-.5)*.55,beam=exp(-bx*bx*5.)*smoothstep(-.9,.6,p.y);
- col+=rampLD(.85)*beam*(.06+energyL*.05);
- col+=sparkLD(p,t*.5,22.,vec2(.02,-.03),.12+highL*.1)*beam*rampLD(.95)*(.6+hatL)*detailAmt;
- // the ribbons' colours, computed once (each ribbon mixes between them)
- vec3 rLo=rampLD(.25),rHi=rampLD(.62),aLo=accLD(.35,.95),aHi=accLD(.68,1.6),eC=accLD(.7,1.2);
- float n=4.+floor(complexity*2.+.5),glit=0.;
- for(int i=0;i<6;i++){float fi=float(i);if(fi>=n)break;float x=p.x;
-  float amp=(.22+.05*fi)*(.55+moveAmt*.45);
-  // a swell that runs along the ribbon after each kick
-  float sw=exp(-pow((x+1.1-musX.w*(1.4+fi*.15))*2.6,2.))*exp(-musX.w*1.2)*(.06+bassL*.04);
-  float y=sin(x*(.85+fi*.11)+t*(.16+fi*.017)+fi*1.7)*amp+.09*sin(x*2.3-t*.21+fi*2.)+(fi-(n-1.)*.5)*.16+bassL*.05*sin(x*1.4+fi)+sw;
-  float w=.055+.035*sin(x*1.3+t*.19+fi*2.4)+.012*fi+midL*.012,d=(p.y-y)/w;
-  float body=smoothstep(1.,.35,abs(d)),across=d*.5+.5,twist=sin(x*2.6+t*.27+fi*2.1+midL*1.2),sheen=pow(.5+.5*cos(d*1.7+twist*2.2),4.);
-  vec3 silk=mix(mix(rLo,rHi,fi*.12+sheen*.45),mix(aLo,aHi,fract(fi*.37)+sheen*.3),clamp(smoothstep(-.6,.9,sin(x*.7+t*.05+fi*1.3))*.75+(across-.5)*.4,0.,1.));
-  col=mix(col,silk*(.22+sheen*1.15),body*(.45+.4*sheen));
-  float edgeL=exp(-abs(p.y-y)*22.);
-  col+=(eC+rHi*highL*detailAmt)*(edgeL*.05+exp(-abs(p.y-y)*5.)*.02);
-  glit=max(glit,body*sheen);}
- // glitter along the folds with the treble (one pass for every ribbon)
- col+=accLD(.85,1.1)*sparkLD(p*vec2(1.,3.),t,16.,vec2(.3,0.),.1+highL*.15)*glit*(.2+highL*.8)*detailAmt;
- // fine luminous threads weaving between the ribbons, trembling with the treble
- for(int i=0;i<3;i++){float fi=float(i);float y=sin(p.x*(1.6+fi*.4)-t*(.22+fi*.05)+fi*2.4)*.32+.12*sin(p.x*3.7+t*.3+fi)+(fi-1.)*.25;
-  y+=highL*.012*sin(p.x*40.+t*6.+fi);
-  float dy=abs(p.y-y);col+=mix(rHi,aHi,.6+fi*.15)*(exp(-dy*110.)*.3+exp(-dy*25.)*.05)*(.5+energyL*.4+highL*.4+musX.x*.9)*detailAmt;}
- col+=particlesLD(p*.7,t*.6,8.,.03)*rampLD(1.)*.3*detailAmt;
- col+=bokehLD(p,t,2.8,vec2(.015,.01))*mix(rampLD(.8),accLD(.8,1.2),.5)*(.05+kickL*.05);
- return col;
-}
-// LIQUID CHROME: molten mirror surface in a studio light environment
-float chromeHLD(vec2 p,float t){float rr=length(p);float ring=sin((rr-musX.w*.85)*30.)*kickRingLD(rr,.85,.12)*.12;vec2 q=p*1.6;q+=.45*(.45+moveAmt*.6)*vec2(sin(q.y*1.1+t*.17),cos(q.x*.95-t*.14));q+=(.22*(.4+complexity)+midL*.15)*vec2(sin(q.y*2.4-t*.11),cos(q.x*2.1+t*.13));float h=.5*sin(q.x*1.4+t*.12)*cos(q.y*1.6-t*.1)+.3*sin((q.x+q.y)*2.1+t*.15)+.2*sin(q.x*2.9-q.y*1.2-t*.11);return h*(1.+bassL*.35)+ring;}
-// The studio the chrome reflects: a soft horizon, key lights, and slowly moving coloured light panels (the
-// palette's accent and a complementary hue), so the metal carries colour as it flows.
-vec3 studioLD(vec3 r){
- float y=r.y+.1*r.x,t=flowT;
- vec3 c=mix(pal0*.35,pal1*.5,smoothstep(-1.,-.1,y));
- c=mix(c,mix(pal1,pal3,.55),smoothstep(-.15,.35,y));
- c=mix(c,pal1*.6,smoothstep(.45,1.,y));
- c+=mix(pal3,pal2,.3)*.6*exp(-pow((y-.05)*28.,2.));
- c+=mix(pal3,pal2,.2)*.75*smoothstep(.1,.05,abs(r.x+.4))*smoothstep(.1,.2,y)*smoothstep(.9,.65,y);
- c+=pal2*.28*smoothstep(.3,.04,abs(r.x-.45))*smoothstep(-.7,-.4,y)*smoothstep(.05,-.15,y);
- // coloured panels drifting across the studio; the mids slide them, the snare flares them
- float px1=r.x-.15-.35*sin(t*.06),px2=r.x+.1-.4*sin(t*.045+2.);
- c+=accLD(.72,2.2)*smoothstep(.09,.03,abs(px1))*smoothstep(-.3,0.,y)*smoothstep(.6,.3,y)*(.55+midL*.4+musX.x*.6);
- c+=rampLD(.7)*smoothstep(.07,.02,abs(px2))*smoothstep(-.8,-.5,y)*smoothstep(-.1,-.35,y)*(.6+energyL*.4);
- c+=accLD(.6,-1.6)*.35*exp(-pow((y+.55+.1*sin(t*.05+r.x*2.))*9.,2.));
- return c;
-}
-vec3 chromeLD(vec2 p,float t){
- float e=.008,h=chromeHLD(p,t),hx=chromeHLD(p+vec2(e,0.),t),hy=chromeHLD(p+vec2(0.,e),t);
- vec2 g=vec2(hx-h,hy-h)/e;
- g+=highL*detailAmt*.12*vec2(sin(p.x*34.+p.y*9.+t*1.6),sin(p.y*31.-p.x*7.-t*1.4));
- vec3 n=normalize(vec3(-g*.42,1.)),r=reflect(vec3(0.,0.,-1.),n);
- vec3 c=studioLD(r)*mix(vec3(1.),pal2*1.4,.15);
- c*=.55+.45*smoothstep(-.8,.5,h);
- // an anodised sheen: thin-film colour where the surface turns away, swirling with the flow
- float gz=1.-n.z;
- vec3 ano=.5+.5*cos(6.2832*(h*1.3+gz*3.+t*.02+vec3(0.,.33,.67)));
- c+=mix(ano,ano*rampLD(.8)*1.5,.4)*smoothstep(.02,.25,gz)*(.11+midL*.1+energyL*.08)*(.4+.6*dot(c,vec3(.3,.5,.2)));
- c+=pal3*pow(max(dot(n,normalize(vec3(-.3,.45,.85))),0.),140.)*.8;
- // glints: tiny four-point stars that flare and fade, only on the brightest highlights
- vec2 gg=p*7.;vec2 gi=floor(gg);vec2 gh=hash2LD(gi+31.);
- if(gh.x>.55){vec2 gf=fract(gg)-.5-(gh-.5)*.6;
-  float tw=pow(max(0.,sin(t*(.5+gh.y*.6)+gh.x*40.)),4.);
-  float star=exp(-abs(gf.x)*80.-abs(gf.y)*8.)+exp(-abs(gf.y)*80.-abs(gf.x)*8.)+exp(-dot(gf,gf)*500.)*1.5;
-  c+=mix(vec3(1.),pal3,.25)*star*tw*smoothstep(.4,.8,dot(c,vec3(.3,.5,.2)))*.75*detailAmt;}
- // droplets of chrome thrown off the surface by the bass, glinting as they fall back
- vec2 dg=p*vec2(9.,6.)+vec2(0.,t*.6);vec2 di=floor(dg);vec2 dh=hash2LD(di+5.);
- if(dh.x>.9){vec2 df=fract(dg)-.5-(dh-.5)*.5;float dr=.11*(.6+dh.y*.6)*(.7+bassL*.6);float dd=length(df);
-  vec3 dn=normalize(vec3(df/dr,sqrt(max(0.,1.-dot(df,df)/(dr*dr)))));
-  c=mix(c,studioLD(reflect(vec3(0.,0.,-1.),dn))*1.1+pal3*pow(max(dot(dn,normalize(vec3(-.3,.45,.85))),0.),60.)*.6,smoothstep(dr,dr*.85,dd)*(.4+bassL*.6)*detailAmt);}
- float frame=smoothstep(1.45,.3,length(p*vec2(.7,1.)));
- return mix(pal0*.15,c,frame);
-}
-// COSMIC MELT: nebulae flowing like melting light. Two gases (the palette's and an ionised second gas in
-// a neighbouring hue) melt through each other around a bright star-forming core; dark dust lanes cross
-// them, fine filaments glow, and stars hang at three depths. Bass swells and brightens the gas, kicks pulse
-// the core, mids drive the flow, treble sets the stars twinkling.
-vec3 cosmicLD(vec2 p,float t){
- vec2 q=p*1.05;q.y+=t*.018;
- vec2 w=vec2(fbmLD(q*1.2+vec2(t*.02,0.),OCT),fbmLD(q*1.2+vec2(4.7,t*.015),OCT));
- w+=.22*(moveAmt+bassL*.3)*vec2(sin(q.y*1.7+t*.11),0.);
- float n=fbmLD(q*1.6+w*(2.4+midL*.6),OCT),dust=fbmLD(q*3.1-w*1.3+7.,3.),wisp=fbmLD(q*2.4-w*1.8+2.,OCT);
- float neb=pow(smoothstep(.2,.76,n),1.3)*(1.+bassL*.3);
- float gas2=smoothstep(.38,.68,w.x+.15*sin(t*.05)-w.y*.3);
- vec3 col=pal0*.2+mix(rampLD(.25+n*.5),accLD(.4+n*.45,-1.25),gas2*.7)*neb*1.2;
- col+=mix(rampLD(.45+w.y*.3),accLD(.6,-1.25),gas2*.5)*pow(smoothstep(.45,.8,wisp),2.)*.5;
- col+=rampLD(.78+w.x*.2)*pow(smoothstep(.55,.88,n),2.)*(.85+bassL*.35);
- // glowing filaments threading the gas; the treble sharpens them
- float fil=pow(1.-abs(wisp*2.-1.),9.+highL*6.);
- col+=accLD(.8,-1.25+gas2)*fil*neb*(.3+highL*.5+musX.x*.6);
- col*=1.-smoothstep(.45,.75,dust)*.68;
- col*=1.3;
- // a few bright stars with diffraction spikes, flaring with the hats
- {vec2 bg=p*2.6+vec2(t*.004,0.);vec2 bi=floor(bg);vec2 bh=hash2LD(bi+41.);
-  if(bh.x>.78){vec2 bf=fract(bg)-.5-(bh-.5)*.5;float sp=exp(-abs(bf.x)*60.-abs(bf.y)*7.)+exp(-abs(bf.y)*60.-abs(bf.x)*7.);
-   col+=mix(rampLD(.95),accLD(.9,1.),bh.y)*(exp(-dot(bf,bf)*900.)*1.2+sp*.35)*(.5+.3*sin(t*.8+bh.y*30.)+hatL*.6)*detailAmt;}}
- // the star-forming core: breathes with the bass, a pulse of light leaves it on each kick
- vec2 cp=p-vec2(.18*sin(t*.04),.06*cos(t*.05));float cr=length(cp);
- col+=rampLD(.9)*(exp(-cr*2.6)*(.18+bassL*.1)+exp(-cr*14.)*(.2+kickL*.25))*(.35+neb);
- col+=accLD(.85,-1.25)*kickRingLD(cr,.7,.07)*.35*(.3+neb);
- // stars at three depths drifting at different speeds; the near ones twinkle with the treble and the hats
- col+=particlesLD(p+vec2(t*.002,0.),t*.15,22.,.01)*(rampLD(.95)*.55+rampLD(.62)*highL*.8)*detailAmt;
- col+=particlesLD(p*1.7+3.+vec2(t*.001,0.),t*.2,30.,.008)*rampLD(1.)*.35*detailAmt;
- col+=sparkLD(p+vec2(t*.006,0.),t,9.,vec2(0.),.05)*mix(rampLD(1.),accLD(.9,1.),.4)*(.4+highL*.8+hatL*.9)*detailAmt;
- return col;
-}
-// ORGANIC: translucent living membranes. Out-of-focus cells drift behind; granules stream through each
-// cell's interior; membranes shimmer in a neighbouring hue; nuclei glow. Bass swells the cells, each kick
-// sends a ripple out through every membrane, mids stir the cytoplasm, treble lights the granules.
-vec3 cellsLD(vec2 p,float t,out vec2 dv){vec2 i=floor(p),f=fract(p);float f1=8.,f2=8.,id=0.;dv=vec2(0.);for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y)),h=hash2LD(i+g),o=.5+.36*sin(t*(.18+h*.14)+h*6.2832);vec2 r=g+o-f;float d=length(r);if(d<f1){f2=f1;f1=d;id=h.x;dv=r;}else if(d<f2)f2=d;}return vec3(f1,f2,id);}
-vec3 organicLD(vec2 p,float t){
- float breath=1.+.035*sin(t*.3)+bassL*.07*moveAmt;
- vec2 warp=(.3+.25*moveAmt)*(1.+midL*.5)*(vec2(fbmLD(p*1.2+t*.04,3.),fbmLD(p*1.2+4.-t*.035,3.))-.47);
- vec2 dv,dv2;
- vec3 c=cellsLD((p+warp)*1.6/breath,t,dv);
- float gap=c.y-c.x;
- // a ripple runs out through every membrane after each kick
- gap+=.06*sin(c.x*26.-musX.w*14.)*exp(-musX.w*2.2);
- float seam=1.-exp(-gap*gap*500.),rimIn=exp(-gap*8.);
- vec3 c2=cellsLD((p+warp*.4)*3.4+vec2(t*.015,0.)+9.,t*.7,dv2);
- vec3 col=mix(pal0*.4,pal1*.2,smoothstep(-.9,.9,p.y));
- col+=mix(rampLD(.35+c2.z*.2),accLD(.4,1.4),.45)*exp(-(c2.y-c2.x)*7.)*.26*(.4+complexity);
- float memb=.55+.45*fbmLD(p*3.+c.z*9.+t*.03,3.);
- // membranes shimmer between the palette and a neighbouring hue
- vec3 membC=mix(rampLD(.62+c.z*.22),accLD(.62+c.z*.2,1.2),.5+.5*sin(c.z*12.+t*.2+gap*20.));
- vec3 body=rampLD(.22+c.z*.3)*(.1+.28*smoothstep(.75,0.,c.x))+membC*rimIn*(.9+musX.x*.5)*memb+rampLD(.95)*pow(rimIn,6.)*.4;
- float gloss=exp(-dot(dv-vec2(.17,-.17),dv-vec2(.17,-.17))*22.)*smoothstep(.02,.15,gap);
- body+=mix(rampLD(.9),vec3(1.),.2)*gloss*.2;
- // granules streaming through each cell's interior, stirred by the mids, lit by the treble
- {vec2 gq=dv*7.+vec2(t*.3+midL*.2,t*.1)+c.z*13.;vec2 gi=floor(gq),gh=hash2LD(gi);vec2 gf=fract(gq)-.5-(gh-.5)*.5;
-  float gran=step(.55,gh.x)*smoothstep(.2,.06,length(gf))*(.6+.4*sin(t*1.5+gh.y*30.));
-  body+=mix(rampLD(.78),accLD(.78,1.2),gh.y)*gran*smoothstep(.12,.4,c.x)*(.18+highL*.5+hatL*.4)*detailAmt;}
- col=mix(col*.8+pal1*.08,body*1.15+col*.35,.88*seam);
- // nuclei: a glowing core with a ring, pulsing in their own time and on the kick
- // nuclei: a glowing core with a ring, in a contrasting hue, pulsing in their own time and on the kick
- float nb=.55+.45*sin(t*.5+c.z*20.);
- float nuc=exp(-c.x*c.x*45.)*nb,nring=exp(-pow((c.x-.15-.02*kickL)*30.,2.))*.5;
- col+=accLD(.72,-1.1)*(nuc*(.45+kickL*.35+bassL*.15)+nring*(.25+highL*.3))*seam;
- col+=rampLD(.9)*exp(-c.x*c.x*300.)*nb*.25*seam;
- col+=particlesLD(p*.9,t*.3,10.,.02)*rampLD(.9)*.25*detailAmt;
- col+=bokehLD(p,t,2.6,vec2(.01,.02))*mix(rampLD(.7),accLD(.7,1.2),.5)*(.05+kickL*.05);
- return col;
-}
-// CHROMATIC FLOW: rivers of liquid colour. Space is folded twice by a slow warp and then marbled into
-// bands of colour that fold, twist and merge as they stream; a slower, softer layer flows underneath for
-// depth; the folds are shaded like a liquid surface and their edges carry fine filaments. Bass widens the
-// folding and breathes the whole flow in and out, each kick sends a surge through the bands, the mids set
-// the current and the twist, the treble sharpens the filaments and speeds the colour along the bands, and
-// the music's intensity adds bands and complexity.
-float marbleLD(vec2 p,float t,float k,out vec2 w){
- vec2 a=vec2(fbmLD(p+vec2(0.,t*.07),OCT),fbmLD(p+vec2(5.2,1.3)-vec2(t*.06,0.),OCT));
- w=vec2(fbmLD(p+k*a+vec2(1.7,9.2)+vec2(t*.05,0.),OCT),fbmLD(p+k*a+vec2(8.3,2.8)-vec2(0.,t*.045),OCT));
- return fbmLD(p+k*w,OCT);
-}
-vec3 chromaticLD(vec2 p,float t){
- float r=length(p);
- // the kick surge: a soft pressure wave pushes the flow outward as it passes
- float surge=kickRingLD(r,.8,.16);
- p*=1.-surge*.05-bassL*.035*moveAmt;
- vec2 tw=p*rotLD(.25*sin(t*.03)+midL*.15*sin(t*.11));
- tw+=midL*.04*vec2(sin(tw.y*3.+t*.4),cos(tw.x*2.5-t*.35));   // the mids set the rivers rippling
- // underneath: a slower, wider, softer river, a step deeper
- float fB=fbmLD(tw*.7+vec2(t*.01,0.)+11.+vec2(sin(t*.05),cos(t*.04))*.6,3.);
- float bandsB=fB*5.+tw.y*1.2-t*.05;
- vec3 deep=accLD(.3+.15*sin(bandsB),.8*sin(floor(bandsB)*1.3));
- vec3 col=deep*(.12+.1*smoothstep(.3,.7,fB));
- // the main river
- // (the fold depth moves gently: the warp is so sensitive to it that a large swing would reshuffle the whole picture)
- float k=1.9+bassL*.28*moveAmt+surge*.18+energyL*.2;
- vec2 q=tw*vec2(.8,1.3)+vec2(-t*.03,t*.01);   // stretched along the flow, so the colour runs as rivers
- vec2 w;float f=marbleLD(q,t+ldPush*.6,k,w);   // each kick pushes the folding on
- float nb=3.2+complexity*1.6+energyL*1.6;                   // more bands as the music intensifies
- // the rivers run across the screen, folded by the field; colour travels along them
- float band=(tw.y*1.4+f*2.6+w.x*1.6)*nb*.75-t*.13-ldPush*.35;
- float idx=floor(band),fr=fract(band);
- // each band takes its own colour from the palette or its neighbouring hues, blending softly into the next
- // (a coherent wheel: each band turns the palette's colour a step further round, alternating deep and bright)
- // (the palette's own colours, each band turned a little either way round the wheel: rich, never muddy)
- // (each band sits on one of the palette's own colours, never between two of them, where blends turn grey)
- vec3 cA=accLD(.34+.32*mod(idx,2.)+.18*step(.7,fract(idx*.618)),.85*sin(idx*1.7+t*.025));
- vec3 cB=accLD(.34+.32*mod(idx+1.,2.)+.18*step(.7,fract((idx+1.)*.618)),.85*sin((idx+1.)*1.7+t*.025));
- vec3 liquid=mix(cA,cB,smoothstep(.45,1.,fr));
- // inside each river: a gradient from its deep side to its bright side, and fine flow lines that the
- // treble sharpens, so every stream has texture rather than flat paint
- liquid*=.7+.45*smoothstep(0.,.8,fr);
- float lines=.5+.5*sin(f*46.+w.y*18.-t*.3);
- liquid*=.88+.2*pow(lines,2.+highL*4.);
- // a thin dark seam where one river folds under the next, so the bands read as separate streams
- liquid*=1.-.55*exp(-pow((1.-fr)*14.,2.))-.3*exp(-fr*25.);
- // shading: the folds read as a liquid surface (normal from the field's slope, light from the upper left)
- // (the slope comes from the final fold only, reusing the warp: two lookups instead of two full warps)
- float fx=fbmLD(q+vec2(.012,0.)+k*w,OCT),fy=fbmLD(q+vec2(0.,.012)+k*w,OCT);
- vec3 n=normalize(vec3((f-fx)*9.,(f-fy)*9.,1.));
- float dif=.55+.45*dot(n,normalize(vec3(-.5,.6,.65)));
- float spec=pow(max(dot(reflect(vec3(0.,0.,-1.),n),normalize(vec3(-.35,.5,.8))),0.),24.);
- liquid*=dif*(.75+.35*smoothstep(.2,.8,f));
- liquid+=cB*spec*(.3+energyL*.2);
- // fine filaments where the bands meet, sharpened and brightened by the treble and hi-hats
- float edge=exp(-abs(fr-.06)*(40.+highL*40.));
- liquid+=mix(cB,accLD(.85,2.6),.4)*edge*(.12+highL*.35+hatL*.3)*detailAmt;
- // the river is translucent where it thins, letting the deeper flow show through
- float body=smoothstep(.12,.4,f+.08*sin(t*.07));
- col=mix(col,liquid,body*(.88+.1*energyL));
- col+=liquid*.08*(1.-body);
- // a faint sheen of the surge passing over everything
- col+=mix(rampLD(.8),accLD(.8,2.),.5)*surge*.08;
- return col;
-}
-// PRISMATIC DEPTHS: layers of translucent, fractal-folded colour at different depths, drifting toward
-// the viewer: as one layer swells and dissolves past the screen, a new one forms far behind, so the depth
-// never ends. Each layer folds space into an intricate, softly geometric pattern that morphs as its fold
-// constants drift; its colour is split prismatically by depth and slope. Bass expands and contracts the
-// layers, each kick pushes the journey forward, the mids turn and morph the folds, the treble lights their
-// finest edges, and the music's intensity deepens the folding.
-vec3 prismLayerLD(vec2 p,float t,float seed,float iters,out float edgeOut){
- vec2 z=p;
- vec2 c=vec2(.52+.08*sin(t*.045+seed)+midL*.02*sin(t*.25+seed*2.),.62+.08*cos(t*.035+seed*1.7));
- float acc=0.,edge=0.,ang=t*.02+seed+midL*.15*sin(t*.12+seed);
- mat2 R=rotLD(ang);
- for(int i=0;i<7;i++){
-  if(float(i)>=iters)break;
-  z=abs(z*R)/max(dot(z,z),.06)-c;
-  float m=length(z);
-  acc+=exp(-m*2.2);
-  edge+=exp(-abs(z.x*z.y)*(20.+highL*30.));   // the treble draws the finest edges sharper
- }
- edgeOut=edge/iters;
- return vec3(acc/iters,edge/iters,length(z));
-}
-vec3 prismaticLD(vec2 p,float t){
- // the journey forward: a phase that advances with time, faster with energy, pushed on by each kick
- float zt=t*.035+ldPush*.25;
- float breath=1.+bassL*.05*moveAmt*sin(t*.9)+bassL*.03*moveAmt;
- float iters=4.+floor(complexity*2.+energyL*1.5);
- vec3 col=pal0*.25;
- // a soft deep backdrop of prismatic haze
- float hz=fbmLD(p*.8+vec2(t*.01,-t*.008),3.);
- col+=mix(rampLD(.3),accLD(.4,2.1),hz)*smoothstep(.45,.85,hz)*.08;
- for(int L=0;L<3;L++){
-  float fl=float(L);
-  float ph=fract(zt+fl/3.);                     // 0 = far, 1 = passing the viewer
-  float sc=exp2(3.2-ph*3.2)*breath;              // far layers are seen small and dense
-  float vis=smoothstep(0.,.25,ph)*smoothstep(1.,.72,ph);
-  float seed=floor(zt+fl/3.)*1.7+fl*2.3;        // each new layer is a new pattern
-  vec2 q=p*rotLD(seed+t*.012*(fl-1.))*sc*.55;
-  float ed;vec3 lay=prismLayerLD(q,t,seed,iters,ed);
-  // prismatic colour: hue set by depth and fold, split across the spectrum along the pattern's slope
-  float h=lay.x*2.2+lay.z*.35+ph*.6+seed*.13+t*.02;
-  vec3 spec=.5+.5*cos(6.2832*(h+vec3(0.,.33,.67)));
-  vec3 pc=mix(rampLD(.25+fract(h)*.55),spec,.7);
-  pc=mix(pc,accLD(.6+.3*sin(h*3.),1.2+fl),.25);
-  float dens=smoothstep(.22,.6,lay.x);
-  // translucent: each layer tints what is behind it and adds its own light at its folds
-  col=mix(col,col*.3+pc*.8,dens*vis*.8);
-  col*=1.-vis*(1.-dens)*.3;
-  col+=mix(pc,accLD(.9,2.4),.4)*ed*vis*(.26+highL*.12+hatL*.35)*detailAmt;
-  col+=pc*pow(dens,3.)*vis*(.2+bassL*.05+kickL*.12);
- }
- // a gentle prismatic sheen at the centre where the layers come from
- col+=mix(rampLD(.7),accLD(.7,2.),.5)*exp(-dot(p,p)*3.)*(.05+energyL*.05);
- return col;
-}
-vec3 envLD(float id,vec2 p,float t){if(id<.5)return deepFlowLD(p,t);if(id<1.5)return iridescenceLD(p,t);if(id<2.5)return etherLD(p,t);if(id<3.5)return chromeLD(p,t);if(id<4.5)return cosmicLD(p,t);if(id<5.5)return organicLD(p,t);if(id<6.5)return chromaticLD(p,t);return prismaticLD(p,t);}
-void main(){
- vec2 uv=(gl_FragCoord.xy-.5*res)/res.y;
- OCT=clamp(3.+complexity*1.6+quality*.8,3.,6.);
- float t=flowT;vec2 p=uv;
- // GRAVITY POINT: a real space warp. Each pixel samples the liquid from further out and rotated,
- // so the whole surrounding world is pulled, stretched and swirled into a funnel at the finger.
- vec2 g=uv-gravPos;float r=length(g)+1e-4;
- float R=.62+.12*quality,k=exp(-r*r/(R*R)),core=exp(-r*r*55.);
- float ang=gravStr*(2.6*exp(-r*3.2)+.7*k)+gravSpin*exp(-r*2.4)*max(gravStr,0.);
- float cs=cos(ang),sn=sin(ang);
- vec2 gw=mat2(cs,-sn,sn,cs)*g*(1.+gravStr*k*1.7);
- p=gravPos+gw;
- // COLOUR WAVE: a tap picks a new palette, which spreads evenly from the touch point in every
- // direction and replaces the old colours as it passes; the liquid ripples slightly at the front.
- float wv=1.,front=0.;
- if(colorWave.w>.5){vec2 d=uv-colorWave.xy;float dist=length(d)+.02*(noise(uv*6.+colorWave.z*2.)-.5);
-  wv=smoothstep(colorWave.z+.02,colorWave.z-.16,dist);front=exp(-pow((dist-colorWave.z)/.05,2.));
-  p+=d/max(length(d),.001)*front*.014;}
- // MUSIC: the liquid breathes outward on each kick (strongest mid-screen, uneven like real fluid) and the
- // low end bends the flow; both fade to nothing when the music is quiet.
- {vec2 mc=p;float mr=length(mc);float wob=.75+.5*noise(mc*2.2+t*.15);
-  p*=1.-kickL*.065*wob*smoothstep(1.7,.05,mr);
-  p+=bassL*.028*vec2(sin(p.y*2.3+t*.8),cos(p.x*1.9-t*.7));}
- pal0=mix(palO0,palN0,wv);pal1=mix(palO1,palN1,wv);pal2=mix(palO2,palN2,wv);pal3=mix(palO3,palN3,wv);SPEC=mix(spectralO,spectral,wv);
- vec3 col=envLD(envA,p,t);
- if(envMix>.001){vec3 other=envLD(envB,p,t);float n=fbmLD(uv*1.6+vec2(7.1,3.3)+t*.02,3.);col=mix(col,other,smoothstep(n-.14,n+.14,envMix*1.3-.15));}
- // a soft band of light rides the colour front
- col+=mix(pal2,vec3(1.),.3)*front*.2;
- // funnel: a dark core with a lensed rim of light around the gravity point
- col*=1.-clamp(gravStr,0.,1.)*.75*exp(-r*r*90.);
- col+=rampLD(.97)*clamp(gravStr,0.,1.)*exp(-pow((r-.06)/.011,2.))*.32;
- col*=1.+energyL*.14;
- // kicks and hi-hats: the liquid's own colours pulse brighter and richer, never toward white. The kick
- // lifts each channel in proportion to how much of the colour it already carries (the dominant hue grows,
- // the others barely move), and eases off where the liquid is already near full brightness.
- {float mc=max(col.r,max(col.g,col.b))+1e-4;
-  float sat=(mc-min(col.r,min(col.g,col.b)))/mc;
-  col*=1.+kickL*.42*(col/mc)*(1.-smoothstep(.6,1.1,mc))*(.12+.88*smoothstep(.04,.3,sat));
-  float cl=dot(col,vec3(.299,.587,.114));col=max(col+(col-vec3(cl))*(kickL*.3+hatL*.22),0.);}
- // colour finish: vibrance (deeper with the music's energy) and a filmic curve that keeps neon saturated and lifts dark detail
- float lum=dot(col,vec3(.299,.587,.114));
- col=max(mix(vec3(lum),col,1.32+energyL*.16),0.);
- col*=brightness*1.38;
- col=clamp(col*(2.51*col+.03)/(col*(2.43*col+.59)+.14),0.,1.);
- col=pow(col,vec3(.9));
- col*=.66+.34*smoothstep(1.35,.25,length(uv*vec2(.9,1.)));
- col+=(hash(gl_FragCoord.xy+fract(t*7.))-.5)*(1.5/255.);
- gl_FragColor=vec4(clamp(col,0.,1.),1.);
-}
-`;
-  // One small program per experience: the box's GPU only runs the code of the experience on screen
-  // (a single program holding all six ran every experience's code for every pixel, 3 to 15x slower).
-  // During a change the new experience is drawn over the old one through the same liquid noise front.
-  var LD_FNS = ['deepFlowLD', 'iridescenceLD', 'etherLD', 'chromeLD', 'cosmicLD', 'organicLD', 'chromaticLD', 'prismaticLD'];
-  function ldEnvShader(i) {
-    return LIQUID_DREAMS_SHADER
-      .replace(/vec3 envLD\(float id,vec2 p,float t\)\{[^\n]*\}/, 'vec3 envLD(float id,vec2 p,float t){return ' + LD_FNS[i] + '(p,t);}')
-      .replace(' if(envMix>.001){vec3 other=envLD(envB,p,t);float n=fbmLD(uv*1.6+vec2(7.1,3.3)+t*.02,3.);col=mix(col,other,smoothstep(n-.14,n+.14,envMix*1.3-.15));}',
-        ' float ldA=1.;if(envMix>.001){float n=fbmLD(uv*1.6+vec2(7.1,3.3)+t*.02,3.);ldA=smoothstep(n-.14,n+.14,envMix*1.3-.15);}')
-      .replace('gl_FragColor=vec4(clamp(col,0.,1.),1.);', 'gl_FragColor=vec4(clamp(col,0.,1.),ldA);');
-  }
-
-  // THE DREAM LAYER: a shared second pass over every Liquid Dreams experience. The experience is drawn
-  // into a texture, then this pass turns it into a living dreamscape:
-  //  - LIQUID MEMORY: the previous finished frame is carried along a slowly evolving curl-noise current,
-  //    its hue drifting, and melted back into the new one, so colour streams, folds, smears and dissolves
-  //    instead of being redrawn from scratch. The current never repeats (two incommensurate noise scales).
-  //  - THE VEIL: translucent liquid sheets drift across the foreground, refracting the scene behind them
-  //    with a prismatic split, rimmed with thin-film colour and laced with caustics.
-  //  - THE DEEP: a second, slower, darker copy of the scene turns far behind, showing through the shadows.
-  //  - FOLDING: the whole scene is folded and stretched by the large current (bass makes it heave).
-  // Music: bass folds and heaves the space and thickens the veil; mids drive the current and the colour
-  // drift; treble draws caustics and fine shimmer; each kick sends a wave through the veil from a new
-  // place; build-ups deepen the memory, and drops and other big moments set off a METAMORPHOSIS: the
-  // memory swirls into a vortex, the veil surges and colours sweep through the trails.
-  // Never white: the light that every channel shares is pulled back where it gets bright.
-  var LD_DREAM_SHADER = `
-uniform sampler2D scene, hist;
-uniform float flowT, bassL, midL, highL, energyL, kickL, hatL, morph, morphSpin, hasHist, lowM, quality, stepK, moveK, gravStr;
-uniform vec4 musX, dreamA, dreamB;
-uniform vec2 gravPos, kickPos;
-uniform vec3 palA, palB, palC;
-vec2 curlDL(vec2 p){float e=.4;return vec2(noise(p+vec2(0.,e))-noise(p-vec2(0.,e)),noise(p-vec2(e,0.))-noise(p+vec2(e,0.)))/(2.*e);}
-vec3 hueDL(vec3 c,float a){vec3 k=vec3(.57735);float ca=cos(a);return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca);}
-// the same kind of current from a few waves (no noise lookups): for the 2 GB box. A stream function of two
-// warped waves at unrelated frequencies, so it still never repeats; its exact curl keeps it swirling.
-vec2 curlLiteDL(vec2 p,float t){
- float B=p.y*.9-t*.05,A=p.x*1.3+t*.07+1.7*sin(B),D=p.x*1.1+t*.043,C=p.y*1.7-t*.061+1.3*sin(D);
- float dx=.5*cos(A)*1.3+.5*cos(C)*1.3*cos(D)*1.1,dy=.5*cos(A)*1.7*cos(B)*.9+.5*cos(C)*1.7;
- return vec2(dy,-dx)*.45;
-}
-mat2 rotDL(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
-float lumDL(vec3 c){return dot(c,vec3(.299,.587,.114));}
-void main(){
- vec2 uv=gl_FragCoord.xy/res;
- float asp=res.x/res.y;
- vec2 p=(uv-.5)*vec2(asp,1.);
- float t=flowT;
- vec2 toUv=vec2(1./asp,1.);
- // the great current: two scales that drift at unrelated speeds, so the pattern never comes round again
- vec2 cA=quality>.5?curlDL(p*.85+vec2(t*.062,-t*.037)+dreamB.xy*t*.03):curlLiteDL(p*.85+dreamB.xy*t*.03,t*.9);
- vec2 cB=quality>.5?curlDL(p*1.9+vec2(-t*.05,t*.083)+cA*.5):vec2(sin(p.y*2.3+t*.23+cA.x*2.),cos(p.x*2.1-t*.19+cA.y*2.))*.6;
- vec2 cur=cA*.75+cB*.35;
- // the TIDE: the dream's own slow breathing (two unrelated periods), lifted by the music's energy, so the
- // liquid behaviour is always present and swells and ebbs on its own even between big moments
- float tide=clamp(.32+.14*sin(t*.043)+.1*sin(t*.071+1.3)+energyL*.28,0.,1.);
- // FOLDING: the scene itself is folded along the current; bass heaves it, a metamorphosis bends it hard
- float foldAmt=(.02+tide*.03+bassL*.025+morph*.06+musX.y*.01)*dreamA.w*moveK;
- vec2 suv=uv+cur*foldAmt*toUv;
- // THE VEIL: translucent liquid lenses drifting in front. Their surface is a few waves laid on space that
- // the current has already bent, so the lenses swell, stretch and merge rather than marching in lines.
- vec2 w=p*1.15+cur*1.1+cA.yx*.4;
- float sp=.5+midL*.4;
- float a1=w.x*1.6+w.y*.7+t*.19*sp,a2=-w.x*.9+w.y*1.7-t*.15*sp,a3=(w.x*1.3+w.y)*2.6+t*.27*sp+cB.x*1.5;
- float h=sin(a1)*.5+sin(a2)*.38+sin(a3)*.14;
- vec2 g=cos(a1)*.5*vec2(1.6,.7)+cos(a2)*.38*vec2(-.9,1.7)+cos(a3)*.14*vec2(3.4,2.6);
- // treble: a fine shimmer runs over the surface
- float a4=w.x*7.3-w.y*5.1+t*1.3+h*3.;g+=cos(a4)*vec2(7.3,-5.1)*.03*highL;
- // each kick: a wave through the veil from a new place on the screen
- {vec2 d=p-kickPos;float r=length(d)+1e-3,ka=musX.w;float ring=exp(-pow((r-ka*.75)/.1,2.))*exp(-ka*1.5);
-  g+=d/r*sin((r-ka*.75)*36.)*ring*(2.+kickL*2.5);}
- // where the veil lies: sheets that drift through, never a flat filter over everything
- vec2 cq=p*.7+vec2(t*.028,t*.019)+cur*.45+dreamB.xy*t*.015;
- float cov=smoothstep(.3,.7,quality>.5?noise(cq):.5+.3*sin(cq.x*2.3+sin(cq.y*1.7))*sin(cq.y*2.1-sin(cq.x*1.3)+1.)+.2*sin(cq.x*1.1-cq.y*1.9));
- cov=(cov*.8+.2)*dreamA.y*(.8+bassL*.35+morph*.5);
- vec2 off=g*(.016+tide*.02+bassL*.016+morph*.03)*cov*toUv;
- // prismatic refraction: the three colours bend by different amounts
- vec3 col;
- col.r=texture2D(scene,suv+off*1.3).r;
- col.g=texture2D(scene,suv+off).g;
- col.b=texture2D(scene,suv+off*.7).b;
- vec3 base=col;
- // THE DEEP: a darker, slower copy of the world far behind, turning the other way, seen through the shadows
- {float z=1.6+.15*sin(t*.023)-bassL*.06;
-  vec2 dp=rotDL(-t*.009+.6*sin(t*.004))*p/z+cur*.05+vec2(.08*sin(t*.011),.06*cos(t*.013));
-  vec3 deep=texture2D(scene,.5+dp*toUv).rgb;
-  deep=hueDL(deep,.9+.3*sin(t*.017));
-  deep*=deep*1.3;
-  float dark=1.-smoothstep(.02,.22,lumDL(base));
-  col+=deep*dark*dreamA.z*(.4+tide*.25);}
- // veil light: thin-film colour on the lens rims, a sheen, and caustic contours drawn by the treble
- vec3 n=normalize(vec3(-g*.42,1.));
- float fres=pow(1.-n.z,1.3);
- vec3 film=hueDL(mix(palB,palC,.3),h*2.4+t*.05+dreamB.w);
- float filmK=fres*cov*(.42+midL*.2+morph*.3);
- col=col*(1.-filmK*.25)+film*filmK;
- float spec=pow(max(dot(reflect(vec3(0.,0.,-1.),n),normalize(vec3(-.4,.55,.75))),0.),22.);
- col+=mix(palB,palC,.45)*spec*cov*.16;
- float cs=pow(1.-abs(sin(h*5.+a4*.12-t*.3)),7.)*smoothstep(.2,.8,length(g));
- col+=mix(palB,palC,.6)*cs*cov*(.015+highL*.22+hatL*.15);
- // LIQUID MEMORY: the last frame, carried by the current (and outward, sideways or inward, depending on
- // the experience), pulled into a vortex during a metamorphosis and into the Gravity Point, hue drifting
- vec2 v=cur*(.003+tide*.005+bassL*.005+midL*.003+morph*.008)+dreamB.xy*.0014+p*dreamB.z*(.003+energyL*.002);
- float pr=length(p);
- v+=vec2(-p.y,p.x)*morph*morphSpin*.014*exp(-pr*.8);
- {vec2 gd=p-gravPos;float gr=length(gd)+1e-3;v-=gd/gr*max(gravStr,0.)*.008*exp(-gr*2.);}
- vec3 mem=texture2D(hist,uv-v*stepK*toUv).rgb;
- mem=hueDL(mem,dreamB.w*(.006+tide*.012+midL*.025+morph*.07)*stepK);
- float fb=clamp(dreamA.x*(.45+tide*.4+musX.y*.15+morph*.35),0.,.93)*(1.-lowM*.55)*hasHist;
- // on each kick the fresh frame punches through crisp, then the memory flows back in behind it
- fb*=1.-kickL*.6;
- // only light leaves trails (shadows stay deep): bright colour streams and melts into the dark behind it
- float ml=lumDL(mem),cl=lumDL(col);
- float trail=fb*smoothstep(.1,.45,ml)*smoothstep(-.02,.12,ml-cl);
- col=mix(col,mem*.97,trail*.85);
- col=mix(col,mem*.97,fb*.18*smoothstep(.12,.4,cl));
- // depth grade: shadows sink, colour deepens, and the light every channel shares is pulled back (never white)
- float L=lumDL(col);
- col*=.5+.5*smoothstep(.02,.32,L);
- col=max(mix(vec3(L),col,1.14),0.);
- float mn=min(col.r,min(col.g,col.b));
- col-=vec3(mn)*smoothstep(.4,.85,mn)*.45;
- gl_FragColor=vec4(clamp(col,0.,1.),1.);
-}
-`;
-  var LD_BLIT_SHADER = 'uniform sampler2D src;void main(){gl_FragColor=vec4(texture2D(src,gl_FragCoord.xy/res).rgb,1.);}';
-  // Each experience's own character in the dream layer, so they stay distinct:
-  // A = memory (trails), veil, the deep, folding; B = current direction x, y, outward(+)/inward(-) drift, colour drift
-  var LD_DREAM_STYLE = [
-    { a: [.92, .7, .6, 1], b: [0, .7, .15, .6] },      // Deep Flow: ink smoke rising through the water
-    { a: [.5, 1, .5, .6], b: [.25, .35, 0, 1] },       // Iridescence: glass first, light memory
-    { a: [.86, .6, .7, .8], b: [1, .08, 0, .5] },      // Ether: silk trailing sideways
-    { a: [.45, .95, .4, 1.15], b: [0, -.2, .08, .3] }, // Liquid Chrome: heavy refraction, molten folds
-    { a: [.95, .5, .9, .9], b: [0, 0, .8, .7] },       // Cosmic Melt: streaming toward you through depth
-    { a: [.7, .8, .6, 1], b: [.1, .2, -.35, .5] },     // Organic: drawn inward, breathing
-    { a: [.82, .7, .5, 1.2], b: [.85, -.2, 0, .9] },   // Chromatic Flow: rivers running across
-    { a: [.66, .6, 1, .7], b: [0, 0, .6, 1] }          // Prismatic Depths: the deep and the journey forward
-  ];
-
-  // LIQUID DREAMS — eight composed GPU experiences with rich palettes, independent Experience and
-  // Color Shift cycling, Colour Wave (tap) and Gravity Point (press and hold) touch interaction.
-  var LD_ENVIRONMENTS = [
-    { id: 'deepflow', name: 'Deep Flow', note: 'Ink through deep water', palette: 'deepteal' },
-    { id: 'iridescence', name: 'Iridescence', note: 'Liquid glass', palette: 'iridescent' },
-    { id: 'ether', name: 'Ether', note: 'Silk in soft light', palette: 'violet' },
-    { id: 'chrome', name: 'Liquid Chrome', note: 'Molten mirror', palette: 'chrome' },
-    { id: 'cosmic', name: 'Cosmic Melt', note: 'Flowing nebulae', palette: 'obsidian' },
-    { id: 'organic', name: 'Organic', note: 'Living membranes', palette: 'aurora' },
-    { id: 'chromatic', name: 'Chromatic Flow', note: 'Rivers of liquid colour', palette: 'flowing' },
-    { id: 'prismatic', name: 'Prismatic Depths', note: 'Layers of prismatic colour', palette: 'ultraviolet' }
-  ];
-  // Four stops each (deep shadow, body, accent, highlight). s = spectral amount: how strongly the
-  // palette re-hues the liquid across the full spectrum while keeping its light and shade.
-  var LD_PALETTES = {
-    electric: { name: 'Electric Blue & Violet', s: 0, c: [[.01,.01,.09],[.06,.14,.82],[.52,.22,1],[.8,.93,1]] },
-    pink: { name: 'Deep Pink & Magenta', s: 0, c: [[.05,0,.04],[.46,.02,.32],[1,.12,.62],[1,.8,.95]] },
-    rainbow: { name: 'Full Spectrum Rainbow', s: .9, c: [[.02,.01,.06],[.25,.2,.6],[.7,.5,.9],[1,1,1]] },
-    ultraviolet: { name: 'Ultraviolet Psychedelic', s: .45, c: [[.03,0,.09],[.36,0,.74],[.94,.12,1],[.35,1,.9]] },
-    flowing: { name: 'Flowing Spectrum', s: .3, c: [[0,.04,.09],[.05,.42,.64],[.96,.3,.62],[1,.9,.5]] },
-    neon: { name: 'Neon', s: 0, c: [[0,0,.03],[0,.56,.46],[1,.06,.8],[.66,1,.12]] },
-    midnight: { name: 'Midnight Blue', s: 0, c: [[.01,.02,.07],[.04,.14,.4],[.2,.45,1],[.75,.88,1]] },
-    deepteal: { name: 'Deep Teal', s: 0, c: [[0,.04,.05],[.01,.24,.28],[.05,.66,.66],[.65,1,.95]] },
-    violet: { name: 'Violet Haze', s: 0, c: [[.03,.012,.07],[.22,.06,.42],[.62,.3,.98],[.96,.82,1]] },
-    chrome: { name: 'Liquid Chrome', s: 0, c: [[.02,.022,.03],[.18,.2,.24],[.58,.63,.72],[.98,.99,1]] },
-    iridescent: { name: 'Iridescent', s: .12, c: [[.03,.02,.08],[.1,.26,.62],[.82,.26,.86],[.55,1,.95]] },
-    aurora: { name: 'Aurora', s: 0, c: [[0,.03,.05],[.02,.34,.32],[.2,.95,.55],[.86,.74,1]] },
-    obsidian: { name: 'Obsidian & Magenta', s: 0, c: [[.01,.004,.016],[.14,.01,.14],[.86,.06,.5],[1,.7,.9]] },
-    arctic: { name: 'Arctic Cyan', s: 0, c: [[.01,.04,.08],[.06,.38,.56],[.36,.88,1],[.92,1,1]] }
-  };
-  // COLOR SHIFT walks this order; it never changes the experience.
-  var LD_SHIFT_ORDER = ['electric','pink','rainbow','ultraviolet','flowing','neon','midnight','deepteal','violet','chrome','iridescent','aurora','obsidian','arctic'];
-  var LD_PALETTE_ORDER = LD_SHIFT_ORDER;
-  var LD_RANGES = { speed: [.2, 2], movement: [0, 2], audio: [.3, 2], bass: [.3, 2], colorSpeed: [.25, 3], brightness: [.6, 1.5], detail: [0, 2], complexity: [0, 2] };
-  // Play All intervals (seconds). Visual Play All cycles the six experiences, Colour Play All the palettes.
-  var LD_VISUAL_PLAY_SECS = [10, 30, 60], LD_COLOR_PLAY_SECS = [10, 20, 30];
-  var LD_ICONS = {
-    exit: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"/><path d="M9.5 12H20"/><path d="M4 4.5v15"/></svg>',
-    next: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
-    controls: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>'
-  };
-
-  function liquidDreams() {
-    var b = beatTracker({ quiet: true }), lastT = performance.now();
-    // Six-band music analysis (shared with Visuals): volume-independent levels, kick / snare / hat
-    // detection, tempo, build-ups and drops. Falls back to the beat tracker if it isn't loaded.
-    var NM = window.NXV && NXV.musicTick ? NXV : null;
-    if (NM) { try { NM.musicReset(); if (A && A.meterDetail) A.meterDetail(true); } catch (e) {} }
-    var kickL = 0, hatL = 0, tempoK = 1, kickSeen = 0, hatSeen = 0, kickAt = -1e9, musX = [0, 0, 0, 9], pushT = 0, push = 0;
-    var envIds = LD_ENVIRONMENTS.map(function (e) { return e.id; });
-    var colors = ['signature'].concat(LD_SHIFT_ORDER);
-    var defaults = { v: 3, env: 'deepflow', color: 'electric', speed: 1, movement: 1, audio: 1, bass: 1, colorSpeed: 1, brightness: 1, detail: 1, complexity: 1, lowMotion: false, touch: true };
-    var legacyEnv = { tunnel: 'cosmic', kaleidoscope: 'iridescence', liquid: 'deepflow', cosmic: 'cosmic', morph: 'organic', prism: 'iridescence', ink: 'deepflow', clouds: 'ether', chrome: 'ether', fluid: 'deepflow', oil: 'deepflow', psychedelic: 'iridescence' };
-    var legacyColor = { spectrum: 'electric', electric: 'arctic', rush: 'aurora', rainbow: 'iridescent', ultraviolet: 'violet', storm: 'chrome' };
-    function read(key, fallback) { try { var v = N.pref(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
-    function write(key, val) { try { if (A && A.setPref) A.setPref(key, JSON.stringify(val)); else localStorage.setItem('p_' + key, JSON.stringify(val)); } catch (e) {} }
-    function normalizeState(value) {
-      var src = value && typeof value === 'object' ? value : {}, next = Object.assign({}, defaults);
-      if (src.v !== 2 && src.v !== 3) {
-        // The first Liquid Dreams' settings and saved vibes migrate to the nearest experience and palette.
-        if (legacyEnv[src.style]) next.env = legacyEnv[src.style];
-        if (legacyColor[src.color]) next.color = legacyColor[src.color];
-        if (isFinite(+src.speed)) next.speed = +src.speed;
-        if (isFinite(+src.bass)) next.bass = +src.bass;
-        if (isFinite(+src.music)) next.audio = +src.music;
-        if (isFinite(+src.treble)) next.detail = +src.treble;
-        if (src.intensity === 'intense') next.complexity = 1.4; else if (src.intensity === 'insane') next.complexity = 1.8;
-      } else Object.keys(defaults).forEach(function (k) { if (k in src && k !== 'v') next[k] = src[k]; });
-      // Version 2 kept touch off in its default Driving mode; touch interaction is now on unless switched off.
-      if (src.v !== 3) next.touch = true;
-      if (envIds.indexOf(next.env) < 0) next.env = defaults.env;
-      // The old Music Reactive colour mode is gone: music now animates every palette, and automatic
-      // colour changes belong to Colour Play All. Saved settings and looks using it move to the default palette.
-      if (next.color === 'music' || colors.indexOf(next.color) < 0) next.color = defaults.color;
-      next.lowMotion = next.lowMotion === true;
-      next.touch = next.touch !== false;
-      Object.keys(LD_RANGES).forEach(function (k) {
-        var n = Number(next[k]), r = LD_RANGES[k];
-        next[k] = Math.max(r[0], Math.min(r[1], isFinite(n) ? n : defaults[k]));
-      });
-      next.v = 3;
-      return next;
-    }
-    var state = normalizeState(read('liquidDreams.settings', defaults));
-    var presets = read('liquidDreams.presets', []);
-    if (!Array.isArray(presets)) presets = [];
-    presets = presets.filter(function (p) { return p && typeof p === 'object'; }).map(function (p) { return { name: String(p.name || 'Saved look'), settings: normalizeState(p.settings) }; });
-    // Visual Play All and Colour Play All: independent switches and intervals, remembered between visits.
-    function normalizePlay(v) {
-      var src = v && typeof v === 'object' ? v : {}, vis = src.visual || {}, col = src.color || {};
-      return { visual: { on: vis.on === true, secs: LD_VISUAL_PLAY_SECS.indexOf(+vis.secs) >= 0 ? +vis.secs : 30 },
-        color: { on: col.on === true, secs: LD_COLOR_PLAY_SECS.indexOf(+col.secs) >= 0 ? +col.secs : 20 } };
-    }
-    var play = normalizePlay(read('liquidDreams.playAll', null)), visualDueAt = 0, colorDueAt = 0;
-    function savePlay() { write('liquidDreams.playAll', play); }
-    var clean = false, alive = true, idleTimer = 0, toastTimer = 0;
-    function envInfo(id) { for (var i = 0; i < LD_ENVIRONMENTS.length; i++) if (LD_ENVIRONMENTS[i].id === id) return LD_ENVIRONMENTS[i]; return LD_ENVIRONMENTS[0]; }
-    function css(c) { return 'rgb(' + c.map(function (v) { return Math.round(Math.min(1, v) * 255); }).join(',') + ')'; }
-    function swatch(key) {
-      var p = LD_PALETTES[key], c = p.c;
-      if (p.s > .5) return 'linear-gradient(135deg,#ff3b6b,#ffb52e 25%,#4dff7a 45%,#2ec8ff 65%,#8a4dff 85%,#ff4de1)';
-      return 'linear-gradient(135deg,' + css(c[0]) + ' 0%,' + css(c[1]) + ' 38%,' + css(c[2]) + ' 72%,' + css(c[3]) + ' 100%)';
-    }
-    function activePaletteKey() { return state.color === 'signature' ? envInfo(state.env).palette : state.color; }
-    function slider(key, label) { var r = LD_RANGES[key]; return '<label class="ld-slider"><span>' + label + '</span><output data-out="' + key + '"></output><input type="range" min="' + r[0] + '" max="' + r[1] + '" step=".05" data-setting="' + key + '"></label>'; }
-    var ui = document.createElement('div'); ui.className = 'ld-ui';
-    ui.innerHTML =
-      '<div class="ld-toast" aria-live="polite"></div>' +
-      '<nav class="ld-dock" aria-label="Liquid Dreams">' +
-      '<button class="ld-exit" type="button" data-action="exit" aria-label="Exit Liquid Dreams">' + LD_ICONS.exit + '<span>Exit</span></button>' +
-      '<div class="ld-dock-mid">' +
-      '<button class="ld-next" type="button" data-action="next" aria-label="Next visual experience"><span class="ld-k">Experience</span><b data-envname></b>' + LD_ICONS.next + '</button>' +
-      '<button class="ld-shift" type="button" data-action="shift" aria-label="Color Shift: next palette"><i class="ld-shift-sw" data-shiftsw></i><span class="ld-k">Color Shift</span><b data-palname></b></button>' +
-      '</div>' +
-      '<button class="ld-ctl" type="button" data-action="controls" aria-label="Show Liquid Dreams controls">' + LD_ICONS.controls + '<span>Controls</span></button>' +
-      '</nav>' +
-      '<section class="ld-panel ld-hidden" aria-label="Liquid Dreams controls">' +
-      '<header><div><b>Liquid Dreams</b><small data-now></small></div><button class="ld-x" type="button" data-action="close" aria-label="Close controls">×</button></header>' +
-      '<div class="ld-title">Experience</div><div class="ld-envs">' + LD_ENVIRONMENTS.map(function (e) {
-        return '<button type="button" data-env="' + e.id + '"><span class="ld-sw" style="background:' + swatch(e.palette) + '"></span><b>' + e.name + '</b><small>' + e.note + '</small></button>';
-      }).join('') + '</div>' +
-      '<div class="ld-title">Colour</div><div class="ld-colors">' +
-      LD_SHIFT_ORDER.map(function (k) { return '<button type="button" data-color="' + k + '"><span class="ld-dot" style="background:' + swatch(k) + '"></span>' + LD_PALETTES[k].name + '</button>'; }).join('') +
-      '<button type="button" data-color="signature"><span class="ld-dot ld-dot-sig"></span>Signature</button></div>' +
-      '<div class="ld-title">Play All</div><div class="ld-play">' +
-      '<div class="ld-play-row" data-play-row="visual"><button type="button" class="ld-play-sw" data-play="visual" aria-pressed="false"></button><span class="ld-play-k">Visual Play All<small>All six experiences, in order</small></span><div class="ld-play-secs">' +
-      LD_VISUAL_PLAY_SECS.map(function (n) { return '<button type="button" data-play-secs="visual:' + n + '">' + (n < 60 ? n + 's' : '1 min') + '</button>'; }).join('') + '</div></div>' +
-      '<div class="ld-play-row" data-play-row="color"><button type="button" class="ld-play-sw" data-play="color" aria-pressed="false"></button><span class="ld-play-k">Colour Play All<small>Every palette, experience stays</small></span><div class="ld-play-secs">' +
-      LD_COLOR_PLAY_SECS.map(function (n) { return '<button type="button" data-play-secs="color:' + n + '">' + n + 's</button>'; }).join('') + '</div></div></div>' +
-      '<div class="ld-quick"><button type="button" data-action="lowmotion">Low motion</button><button type="button" data-action="shuffle">Shuffle</button><button type="button" data-action="clean">Clean screen</button></div>' +
-      '<details class="ld-group" open><summary>Motion</summary>' + slider('speed', 'Animation speed') + slider('movement', 'Movement intensity') + slider('colorSpeed', 'Colour transition speed') + '</details>' +
-      '<details class="ld-group"><summary>Sound</summary>' + slider('audio', 'Audio sensitivity') + slider('bass', 'Bass response') + '</details>' +
-      '<details class="ld-group"><summary>Look</summary>' + slider('brightness', 'Brightness') + slider('detail', 'Fine detail') + slider('complexity', 'Visual complexity') + '</details>' +
-      '<details class="ld-group"><summary>Touch &amp; saved looks</summary>' +
-      '<div class="ld-drive"><button type="button" data-action="touch"></button><span>Tap: a new colour spreads from your finger. Press and hold, then drag: Gravity Point. Two fingers: shift hue. Turn off while driving.</span></div>' +
-      '<div class="ld-save"><input data-name maxlength="24" placeholder="Name this look"><button type="button" data-action="save">Save</button></div>' +
-      '<div class="ld-presets"></div><button type="button" class="ld-reset" data-action="reset">Restore default settings</button></details>' +
-      '<button class="ld-return" type="button" data-action="exit">Return to Nexus</button></section><div class="ld-track" aria-live="polite"></div>';
-    layer.appendChild(ui); xpDom.push(ui);
-    var panel = ui.querySelector('.ld-panel'), presetBox = ui.querySelector('.ld-presets'), trackLabel = ui.querySelector('.ld-track'), nowLabel = ui.querySelector('[data-now]'), toast = ui.querySelector('.ld-toast'), trackTimer = 0;
-    function saveState() { write('liquidDreams.settings', state); }
-    function presetList() {
-      presetBox.innerHTML = '';
-      if (!presets.length) { presetBox.innerHTML = '<small class="ld-empty">No saved looks yet</small>'; return; }
-      presets.forEach(function (p, i) {
-        var row = document.createElement('div'); row.className = 'ld-preset';
-        var load = document.createElement('button'); load.type = 'button'; load.dataset.load = String(i); load.textContent = p.name;
-        var del = document.createElement('button'); del.type = 'button'; del.dataset.delete = String(i); del.textContent = '×'; del.setAttribute('aria-label', 'Delete ' + p.name);
-        row.appendChild(load); row.appendChild(del); presetBox.appendChild(row);
-      });
-    }
-    function colorName() { return state.color === 'signature' ? 'Signature' : LD_PALETTES[state.color].name; }
-    function syncUi() {
-      ui.querySelectorAll('[data-setting]').forEach(function (el) { el.value = state[el.dataset.setting]; });
-      ui.querySelectorAll('[data-out]').forEach(function (el) { el.textContent = Math.round(state[el.dataset.out] * 100) + '%'; });
-      ui.querySelectorAll('[data-env]').forEach(function (el) { el.classList.toggle('selected', el.dataset.env === state.env); el.setAttribute('aria-pressed', el.dataset.env === state.env); });
-      ui.querySelectorAll('[data-color]').forEach(function (el) { el.classList.toggle('selected', el.dataset.color === state.color); el.setAttribute('aria-pressed', el.dataset.color === state.color); });
-      ui.querySelector('[data-action="lowmotion"]').classList.toggle('selected', state.lowMotion);
-      var touchBtn = ui.querySelector('[data-action="touch"]');
-      touchBtn.textContent = state.touch ? 'Touch effects: On' : 'Touch effects: Off';
-      touchBtn.classList.toggle('selected', state.touch);
-      nowLabel.textContent = envInfo(state.env).name + ' · ' + colorName();
-      ui.querySelector('[data-envname]').textContent = envInfo(state.env).name;
-      ui.querySelector('[data-palname]').textContent = colorName();
-      ui.querySelector('[data-shiftsw]').style.background = swatch(activePaletteKey());
-      ['visual', 'color'].forEach(function (kind) {
-        var sw = ui.querySelector('[data-play="' + kind + '"]'), on = play[kind].on;
-        sw.textContent = on ? 'On' : 'Off'; sw.classList.toggle('selected', on); sw.setAttribute('aria-pressed', on ? 'true' : 'false');
-        ui.querySelectorAll('[data-play-secs^="' + kind + ':"]').forEach(function (el) { var sel = +el.dataset.playSecs.split(':')[1] === play[kind].secs; el.classList.toggle('selected', sel); el.setAttribute('aria-pressed', sel ? 'true' : 'false'); });
-      });
-      ui.querySelector('.ld-next').classList.toggle('ld-auto', play.visual.on);
-      ui.querySelector('.ld-shift').classList.toggle('ld-auto', play.color.on);
-    }
-    // The dock stays reachable at all times; it settles to a quiet state when untouched.
-    function wake() { ui.classList.remove('ld-idle'); clearTimeout(idleTimer); idleTimer = setTimeout(function () { if (alive) ui.classList.add('ld-idle'); }, 5000); }
-    function showToast(main, sub) {
-      toast.innerHTML = '<b>' + main + '</b>' + (sub ? '<small>' + sub + '</small>' : '');
-      toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.classList.remove('on'); }, 1800);
-    }
-    function openPanel() { clean = false; ui.classList.remove('ld-clean'); panel.classList.remove('ld-hidden'); wake(); }
-    function closePanel() { panel.classList.add('ld-hidden'); wake(); }
-    function conceal() { clean = true; ui.classList.add('ld-clean'); panel.classList.add('ld-hidden'); ui.classList.add('ld-idle'); clearTimeout(idleTimer); }
-    // VISUAL EXPERIENCE button: next experience, wrapping round; the chosen palette stays as it is.
-    function nextExperience() {
-      if (state.color === 'signature') state.color = envInfo(state.env).palette;
-      state.env = envIds[(envIds.indexOf(state.env) + 1) % envIds.length];
-      syncUi(); saveState(); showToast(envInfo(state.env).name, (envIds.indexOf(state.env) + 1) + ' of ' + envIds.length);
-    }
-    // COLOR SHIFT button: next palette only; the experience stays as it is.
-    function colorShift() {
-      var i = LD_SHIFT_ORDER.indexOf(activePaletteKey());
-      state.color = LD_SHIFT_ORDER[(i + 1) % LD_SHIFT_ORDER.length];
-      syncUi(); saveState(); showToast(LD_PALETTES[state.color].name, 'Color Shift');
-    }
-    function secsLabel(n) { return n < 60 ? n + ' seconds' : '1 minute'; }
-    // Play All runs from the render loop's clock: one schedule per control, nothing left running after exit.
-    function runPlayAll(now) {
-      if (play.visual.on) { if (!visualDueAt) visualDueAt = now + play.visual.secs * 1000; else if (now >= visualDueAt) { nextExperience(); visualDueAt = now + play.visual.secs * 1000; } } else visualDueAt = 0;
-      if (play.color.on) { if (!colorDueAt) colorDueAt = now + play.color.secs * 1000; else if (now >= colorDueAt) { colorShift(); colorDueAt = now + play.color.secs * 1000; } } else colorDueAt = 0;
-    }
-    function shuffle() {
-      var options = envIds.filter(function (id) { return id !== state.env; });
-      state.env = options[Math.floor(Math.random() * options.length)];
-      state.color = LD_SHIFT_ORDER[Math.floor(Math.random() * LD_SHIFT_ORDER.length)];
-      visualDueAt = 0; colorDueAt = 0;
-      syncUi(); saveState(); showToast(envInfo(state.env).name, LD_PALETTES[state.color].name);
-    }
-    function resetTouch() { touchGestures = Object.create(null); touchPointers = 0; touchHueTarget = 0; grav.held = false; }
-    function handleClick(e) {
-      var t = e.target.closest('button'); if (!t) return;
-      wake();
-      if (t.dataset.env) { if (state.color === 'signature' && t.dataset.env !== state.env) state.color = envInfo(state.env).palette; state.env = t.dataset.env; visualDueAt = 0; syncUi(); saveState(); return; }
-      if (t.dataset.color) { state.color = t.dataset.color; colorDueAt = 0; syncUi(); saveState(); return; }
-      if (t.dataset.play) { var pk = t.dataset.play; play[pk].on = !play[pk].on; if (pk === 'visual') visualDueAt = 0; else colorDueAt = 0; savePlay(); syncUi(); showToast(pk === 'visual' ? 'Visual Play All' : 'Colour Play All', play[pk].on ? 'On · every ' + secsLabel(play[pk].secs) : 'Off'); return; }
-      if (t.dataset.playSecs) { var parts = t.dataset.playSecs.split(':'); play[parts[0]].secs = +parts[1]; play = normalizePlay(play); if (parts[0] === 'visual') visualDueAt = 0; else colorDueAt = 0; savePlay(); syncUi(); return; }
-      if (t.dataset.load !== undefined) { var p = presets[+t.dataset.load]; if (p) { state = normalizeState(p.settings); visualDueAt = 0; colorDueAt = 0; syncUi(); saveState(); } return; }
-      if (t.dataset.delete !== undefined) { presets.splice(+t.dataset.delete, 1); write('liquidDreams.presets', presets); presetList(); return; }
-      switch (t.dataset.action) {
-        case 'next': nextExperience(); visualDueAt = 0; break;
-        case 'shift': colorShift(); colorDueAt = 0; break;
-        case 'controls': if (panel.classList.contains('ld-hidden')) openPanel(); else closePanel(); break;
-        case 'close': closePanel(); break;
-        case 'exit': $('xpClose').click(); break;
-        case 'shuffle': shuffle(); break;
-        case 'clean': conceal(); break;
-        case 'lowmotion': state.lowMotion = !state.lowMotion; syncUi(); saveState(); break;
-        case 'touch': state.touch = !state.touch; if (!state.touch) resetTouch(); syncUi(); saveState(); break;
-        case 'reset': state = normalizeState({ v: 3 }); syncUi(); saveState(); break;
-        case 'save':
-          var name = (ui.querySelector('[data-name]').value || '').trim();
-          if (name) { presets.unshift({ name: name, settings: Object.assign({}, state) }); presets = presets.slice(0, 12); write('liquidDreams.presets', presets); ui.querySelector('[data-name]').value = ''; presetList(); }
-          break;
-      }
-    }
-    function handleChange(e) { var el = e.target; if (!el.dataset.setting) return; state[el.dataset.setting] = parseFloat(el.value); state = normalizeState(state); syncUi(); saveState(); }
-    function handleInput(e) { var el = e.target; if (!el.dataset.setting || el.type !== 'range') return; state[el.dataset.setting] = parseFloat(el.value); syncUi(); }
-
-    // TOUCH. Tap: a new random palette spreads from the exact point. Press and hold (or drag): Gravity Point follows the
-    // finger, and on release springs back with an outward recovery. Two fingers: hue shift.
-    var touchHueTarget = 0, touchHueShift = 0, touchPointers = 0, touchGestures = Object.create(null);
-    var wave = null, grav = { x: .5, y: .5, held: false, s: 0, v: 0, spin: 0 };
-    function pointerPoint(e) { var r = layer.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))), y: Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height))) }; }
-    // Colour Wave: the new palette (any of the Liquid Dreams colours except the current one) becomes the
-    // setting at once; the shader shows it spreading out from the finger over the previous colours.
-    // A tap during a wave is held and starts as soon as that wave has covered the screen.
-    function startWave(x, y) {
-      if (wave) { wave.queued = { x: x, y: y }; return; }
-      var cur = activePaletteKey(), options = LD_SHIFT_ORDER.filter(function (k) { return k !== cur; });
-      var key = options[Math.floor(Math.random() * options.length)], target = LD_PALETTES[key], aspect = W / Math.max(1, H);
-      var from = palette.map(function (c) { return c.slice(); }), fromS = spectralNow;
-      state.color = key; colorDueAt = 0;
-      for (var i = 0; i < 4; i++) palette[i] = target.c[i].slice();
-      spectralNow = target.s;
-      var X = (x - .5) * aspect, Y = .5 - y, far = Math.max(Math.hypot(aspect / 2 + Math.abs(X), .5 + Math.abs(Y)), .3);
-      wave = { x: X, y: Y, r: 0, max: far + .2, from: from, fromS: fromS, key: key, queued: null };
-      syncUi(); saveState(); showToast('COLOUR', target.name);
-    }
-    function startGravity(g) { g.grav = true; grav.held = true; grav.x = g.lastX; grav.y = g.lastY; }
-    function touchDown(e) {
-      if (!alive || ui.contains(e.target)) return;
-      wake();
-      if (clean) { clean = false; ui.classList.remove('ld-clean'); }
-      if (!state.touch) return;
-      e.preventDefault();
-      var p = pointerPoint(e), id = e.pointerId, g = { x: p.x, y: p.y, lastX: p.x, lastY: p.y, multi: false, grav: false, timer: 0 };
-      touchGestures[id] = g; touchPointers++;
-      if (touchPointers >= 2) {
-        Object.keys(touchGestures).forEach(function (k) { var o = touchGestures[k]; o.multi = true; clearTimeout(o.timer); });
-        touchHueTarget = 1; grav.held = false;
-      } else g.timer = setTimeout(function () { if (touchGestures[id] === g && !g.multi) startGravity(g); }, 170);
-      try { layer.setPointerCapture(id); } catch (_e) {}
-    }
-    function touchMove(e) {
-      var g = touchGestures[e.pointerId]; if (!g || !state.touch) return;
-      e.preventDefault(); var p = pointerPoint(e);
-      g.lastX = p.x; g.lastY = p.y;
-      if (touchPointers > 1 || g.multi) { touchHueTarget = 1; return; }
-      if (!g.grav && Math.hypot(p.x - g.x, p.y - g.y) > .02) { clearTimeout(g.timer); startGravity(g); }
-      if (g.grav) { grav.x = p.x; grav.y = p.y; }
-    }
-    function touchEnd(e, cancelled) {
-      var g = touchGestures[e.pointerId]; if (!g) return;
-      clearTimeout(g.timer); delete touchGestures[e.pointerId]; touchPointers = Math.max(0, touchPointers - 1);
-      if (g.multi) { touchHueTarget = touchPointers > 1 ? 1 : 0; return; }
-      if (g.grav) { grav.held = false; return; }
-      if (!cancelled) startWave(g.x, g.y);
-    }
-    function touchUp(e) { touchEnd(e, false); }
-    function touchCancel(e) { touchEnd(e, true); }
-    function pollLiquidTrack() {
-      if (!alive || !trackLabel || !A || !A.nowPlaying) return;
-      try {
-        var np = JSON.parse(A.nowPlaying() || '{}'), title = np.playing && np.title && np.title !== 'null' ? String(np.title).trim() : '', artist = np.artist && np.artist !== 'null' ? String(np.artist).trim() : '';
-        trackLabel.textContent = title ? (title + (artist ? ' — ' + artist : '')) : '';
-      } catch (e) { trackLabel.textContent = ''; }
-    }
-    pollLiquidTrack(); trackTimer = setInterval(pollLiquidTrack, 1800); timers.push(trackTimer);
-    ui.addEventListener('click', handleClick); ui.addEventListener('change', handleChange); ui.addEventListener('input', handleInput);
-    layer.addEventListener('pointerdown', touchDown); layer.addEventListener('pointermove', touchMove); layer.addEventListener('pointerup', touchUp); layer.addEventListener('pointercancel', touchCancel);
-
-    var ldGpu = null, ldGpuTried = false, ldGpuActive = false, oldGLX = GLX, firstFrame = false, frames = 0, ldWait = 0, ldForce = false;
-    GLX = HIGH_MEMORY_DEVICE ? 1.1 : .72;
-    XP.cleanupCurrent = function () {
-      alive = false; ui.removeEventListener('click', handleClick); ui.removeEventListener('change', handleChange); ui.removeEventListener('input', handleInput);
-      layer.removeEventListener('pointerdown', touchDown); layer.removeEventListener('pointermove', touchMove); layer.removeEventListener('pointerup', touchUp); layer.removeEventListener('pointercancel', touchCancel);
-      Object.keys(touchGestures).forEach(function (k) { clearTimeout(touchGestures[k].timer); });
-      resetTouch(); wave = null; touchHueShift = 0;
-      clearTimeout(idleTimer); clearTimeout(toastTimer);
-      if (trackTimer) clearInterval(trackTimer);
-      if (glc) { glc.style.opacity = ''; glc.style.transition = ''; }
-      layer.style.background = '';
-      dreamFree(); dreamP = null;
-      if (ldGpuActive) { glStop(); ldGpuActive = false; }
-      GLX = oldGLX;
-      delete XP.liquidDebug;
-    };
-    syncUi(); presetList(); saveState(); wake(); text('xpTop'); text('xpMid'); text('xpBottom');
-    $('xpClose').style.display = 'none';
-
-    // Live render state. Everything eases: no flashes, no hard cuts, no black frames.
-    var envIndex = envIds.indexOf(state.env), envFrom = envIndex, envTo = envIndex, envMix = 0;
-    var moodPalette = activePaletteKey(), beatHit = 0;
-    var palette = LD_PALETTES[activePaletteKey()].c.map(function (c) { return c.slice(); }), spectralNow = LD_PALETTES[activePaletteKey()].s, colorPhase = Math.random();
-    var sBass = 0, sMid = 0, sHigh = 0, sEnergy = 0, flow = 20 + Math.random() * 40, speedNow = state.speed, moveNow = state.movement;
-    // A palette-coloured backdrop sits under the GPU canvas so the first frames are never black.
-    function paintBackdrop() { layer.style.background = 'radial-gradient(ellipse at 40% 45%,' + css(palette[1].map(function (v) { return v * .6; })) + ' 0%,' + css(palette[0]) + ' 70%)'; }
-    paintBackdrop();
-    function ease(cur, target, dt, up, down) { return cur + (target - cur) * (1 - Math.exp(-dt / (target > cur ? up : down))); }
-    function targetPalette() {
-      moodPalette = activePaletteKey();
-      return LD_PALETTES[moodPalette];
-    }
-    function ldUse(i) { return glUse('ld-env-' + i, ldEnvShader(i)); }
-    function activateDreamShader() {
-      if (!ldGpuTried) {
-        ldGpuTried = true;
-        if (glc) { glc.style.opacity = '0'; glc.style.transition = 'opacity .7s ease'; }
-        ldGpu = glStart('ld-env-' + envTo, ldEnvShader(envTo)); ldGpuActive = !!ldGpu;
-        if (glc) { glc.style.opacity = '0'; glc.style.transition = 'opacity .7s ease'; }
-        // the other experiences compile in the background, one at a time, so later changes never stall
-        if (ldGpu) LD_FNS.forEach(function (f, i) { if (i !== envTo) later(function () { if (alive) glPrepare('ld-env-' + i, ldEnvShader(i)); }, 700 + 500 * i); });
-      } else if (ldGpu && !ldGpuActive) { ldGpu = glStart('ld-env-' + envTo, ldEnvShader(envTo)); ldGpuActive = !!ldGpu; }
-      return ldGpu;
-    }
-    function drawFallback(t, bassL, highL, bright) {
-      // Canvas fallback for devices without WebGL: layered soft forms in the active palette.
-      var u = Math.min(W, H), p = palette, env = envTo;
-      cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1;
-      var bg = cx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, css(p[1].map(function (v) { return v * .35 * bright; }))); bg.addColorStop(1, css(p[0])); cx.fillStyle = bg; cx.fillRect(0, 0, W, H);
-      cx.globalCompositeOperation = 'screen';
-      var count = 4 + Math.round(state.complexity);
-      for (var i = 0; i < count; i++) {
-        var a = t * (.05 + i * .011) + i * 1.9 + env, x = W * (.5 + .34 * Math.sin(a)), y = H * (.5 + .28 * Math.cos(a * 1.3 + i)), r = u * (.22 + .07 * Math.sin(i * 2.3 + t * .1) + bassL * .03 * moveNow);
-        var g = cx.createRadialGradient(x - r * .25, y - r * .3, 1, x, y, r);
-        var c = p[1 + i % 3].map(function (v) { return v * bright; });
-        g.addColorStop(0, 'rgba(' + css(c).slice(4, -1) + ',' + (.32 + highL * .1) + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        cx.fillStyle = g; cx.beginPath(); cx.arc(x, y, r, 0, TAU); cx.fill();
-      }
-      cx.globalCompositeOperation = 'source-over';
-    }
-    // ---- the dream layer (see LD_DREAM_SHADER): the experience renders into `scene`, the dream pass melts
-    // it with the last finished frame into one of two memory textures, and that is copied to the screen.
-    // If the GPU cannot render to a texture, the experience is drawn straight to the screen as before.
-    var dream2 = null, dreamP = null, dreamFailed = false, dreamCur = 0, dreamHas = 0, dreamLastNow = -1;
-    var morph = 0, morphSpin = 1, morphAt = -1e9, morphCount = 0, buildPeak = 0, energySlow = 0, kickPos = [0, 0], kickN = 0;
-    function dreamRt(w, h) {
-      var tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      var fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-      var ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      if (!ok) { try { gl.deleteFramebuffer(fb); gl.deleteTexture(tex); } catch (e) {} return null; }
-      return { tex: tex, fb: fb };
-    }
-    function dreamFree() {
-      if (dream2 && gl) ['scene', 'h0', 'h1'].forEach(function (k) { var t = dream2[k]; if (t) { try { gl.deleteFramebuffer(t.fb); gl.deleteTexture(t.tex); } catch (e) {} } });
-      dream2 = null; dreamHas = 0;
-      if (gl) { try { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, null); } catch (e) {} }
-    }
-    function dreamReady() {
-      if (dreamFailed || !gl || !glc) return false;
-      var w = glc.width, h = glc.height;
-      if (dream2 && dream2.w === w && dream2.h === h) return true;
-      dreamFree();
-      try {
-        var d = { w: w, h: h, scene: dreamRt(w, h), h0: dreamRt(w, h), h1: dreamRt(w, h) };
-        dream2 = d;
-        if (!d.scene || !d.h0 || !d.h1) { dreamFree(); dreamFailed = true; return false; }
-        if (!dreamP) {
-          var comp = glUse('ld-dream', LD_DREAM_SHADER), compProg = glProgs['ld-dream'];
-          var blit = glUse('ld-blit', LD_BLIT_SHADER), blitProg = glProgs['ld-blit'];
-          if (!comp || !blit) { dreamFree(); dreamFailed = true; return false; }
-          dreamP = { comp: comp, compProg: compProg, blit: blit, blitProg: blitProg };
-        }
-        dreamHas = 0;
-        return true;
-      } catch (e) { dreamFree(); dreamFailed = true; return false; }
-    }
-    function dreamTex(prog, name, unit, t) {
-      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
-      if (!(name in prog.loc)) prog.loc[name] = gl.getUniformLocation(prog, name);
-      gl.uniform1i(prog.loc[name], unit);
-    }
-    function dreamBlit(now) {
-      glUse('ld-blit', LD_BLIT_SHADER);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      dreamTex(dreamP.blitProg, 'src', 0, dream2[dreamCur ? 'h1' : 'h0'].tex);
-      dreamP.blit.draw(now, null, 0);
-      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
-    }
-    // the per-experience character, blended through a change of experience
-    function dreamStyle(mixK) {
-      var A0 = LD_DREAM_STYLE[envFrom] || LD_DREAM_STYLE[0], A1 = LD_DREAM_STYLE[envTo] || LD_DREAM_STYLE[0], k = envFrom === envTo ? 1 : mixK;
-      function lerp(x, y) { return x.map(function (v, i) { return v + (y[i] - v) * k; }); }
-      return { a: lerp(A0.a, A1.a), b: lerp(A0.b, A1.b) };
-    }
-    var TAU = Math.PI * 2, lastLevels = [0, 0, 0, 0];
-    XP.liquidDebug = function () {
-      return { env: state.env, color: state.color, palette: activePaletteKey(), envFrom: envIds[envFrom], envTo: envIds[envTo], envMix: envMix, spectral: spectralNow,
-        gravity: { held: grav.held, strength: grav.s, x: grav.x, y: grav.y, spin: grav.spin }, wave: wave ? { x: wave.x, y: wave.y, r: wave.r, max: wave.max, palette: wave.key, queued: !!wave.queued } : null,
-        dream: { on: !!(dream2 && dreamP && !dreamFailed), failed: dreamFailed, morph: morph, morphs: morphCount, memory: dreamHas },
-        frames: frames, firstFrame: firstFrame, canvasOpacity: glc ? glc.style.opacity : null, gpu: ldGpuActive, panelOpen: !panel.classList.contains('ld-hidden'),
-        audio: { bass: sBass, mid: sMid, high: sHigh, energy: sEnergy, beat: beatHit, kick: kickL, hat: hatL, tempo: tempoK, kicks: kickSeen, hats: hatSeen, sixBand: !!NM }, react: { bass: lastLevels[0], mid: lastLevels[1], high: lastLevels[2], energy: lastLevels[3] },
-        play: { visual: { on: play.visual.on, secs: play.visual.secs, dueIn: visualDueAt ? visualDueAt - performance.now() : null }, color: { on: play.color.on, secs: play.color.secs, dueIn: colorDueAt ? colorDueAt - performance.now() : null } } };
-    };
-    function draw(now) {
-      if (!alive || !XP.active || XP.current !== 'liquiddreams') return;
-      var dt = Math.min(80, Math.max(0, now - lastT)); lastT = now;
-      var sec = dt / 1000;
-      var low = state.lowMotion, live, M6 = null;
-      if (NM) { M6 = NM.musicTick(now, dt || 16); live = M6.live; } else { b.tick(now); live = b.live; }
-      // Bass drives the large forms, midrange the flow, treble the fine highlights, and the overall
-      // beat energy the movement and colour flow. Each band is smoothed so the response is fluid.
-      // Bass and overall energy are driven mainly off absolute (not peak-relative) levels, so a
-      // genuinely quiet, unvarying passage reads as calm instead of drifting louder over time.
-      if (M6) {
-        // Bands arrive already scaled to the music's own range (0-1), so the same song reacts the same at any volume.
-        sBass = ease(sBass, live ? Math.max(M6.sub * .6 + M6.bass * .4, M6.kick * .85) : 0, dt, 70, 520);
-        sMid = ease(sMid, live ? M6.lowmid * .4 + M6.mid * .6 : 0, dt, 160, 800);
-        sHigh = ease(sHigh, live ? Math.max(M6.high * .6 + M6.air * .4, M6.hat * .7) : 0, dt, 60, 340);
-        sEnergy = ease(sEnergy, live ? Math.min(1.2, M6.energy * 1.15) : 0, dt, 250, 1400);
-        if (live && M6.kickHit) { beatHit = Math.min(1, beatHit + .55 + M6.strength * .45); kickSeen++; kickAt = now; pushT += .12 + M6.strength * .18; }
-        // snare, build-up, drop and the time since the last kick: rings and pulses travel outward from each kick
-        // push: forward progress that each kick adds and the picture eases into (it only ever moves on)
-        push += (pushT - push) * Math.min(1, dt / 200); if (pushT > 3000) { pushT -= 3000; push -= 3000; }
-        musX = [live ? M6.snare : 0, live ? M6.build : 0, M6.dropEnv || 0, Math.min(9, (now - kickAt) / 1000)];
-        if (live && M6.hatHit) hatSeen++;
-        // strong kicks in busy passages step the colours along the palette's own flow (never off-palette)
-        if (live && M6.kickHit && M6.strength > .8 && M6.energy > .45) colorPhase += .012 * state.colorSpeed * (low ? .4 : 1);
-        if (M6.drop) { beatHit = 1; colorPhase += .05 * state.colorSpeed; }
-        // each kick sends a wave through the veil from a new place (golden-ratio steps: spread out, never repeating)
-        if (live && M6.kickHit) { kickN++; kickPos = [(((kickN * .618034) % 1) - .5) * 1.3, (((kickN * .381966 + .2) % 1) - .5) * .8]; }
-        // BIG MOMENTS set off a metamorphosis: a drop, the release after a build-up, or a sudden surge in energy
-        energySlow += ((live ? M6.energy : 0) - energySlow) * Math.min(1, dt / 4000);
-        buildPeak = Math.max(buildPeak * Math.exp(-dt / 6000), live ? M6.build : 0);
-        var big = M6.drop || (buildPeak > .55 && live && M6.build < buildPeak * .4 && M6.kickHit) || (live && M6.kickHit && M6.energy > energySlow + .35 && M6.strength > .7);
-        if (big && now - morphAt > 3500) { morph = Math.max(morph, low ? .5 : 1); morphAt = now; morphSpin = -morphSpin; morphCount++; buildPeak = 0; }
-        kickL = live ? M6.kick : kickL * Math.exp(-dt / 200);
-        hatL = live ? M6.hat : hatL * Math.exp(-dt / 120);
-        // fast songs flow faster, slow songs flow smoother (gently: 0.8x to 1.25x)
-        tempoK = ease(tempoK, live && M6.bpm ? Math.max(.8, Math.min(1.25, Math.sqrt(M6.bpm / 120))) : 1, dt, 1800, 1800);
-      } else {
-        sBass = ease(sBass, live ? Math.min(1.2, Math.max(b.bass, b.k * .8)) : 0, dt, 110, 600);
-        sMid = ease(sMid, live ? Math.min(1.2, b.mid) : 0, dt, 220, 900);
-        sHigh = ease(sHigh, live ? Math.min(1.2, b.high) : 0, dt, 70, 380);
-        sEnergy = ease(sEnergy, live ? Math.min(1.2, b.level) : 0, dt, 250, 1400);
-        if (live && b.hit) beatHit = Math.min(1, beatHit + .55 + Math.min(1, b.k) * .45);
-        kickL = beatHit; hatL = 0;
-        if (live && b.hit) { kickN++; kickPos = [(((kickN * .618034) % 1) - .5) * 1.3, (((kickN * .381966 + .2) % 1) - .5) * .8]; kickAt = now; }
-        musX = [0, 0, 0, Math.min(9, (now - kickAt) / 1000)];
-        // a big moment without the six-band analysis: a hit far above the recent energy
-        energySlow += ((live ? Math.min(1.2, b.level) : 0) - energySlow) * Math.min(1, dt / 4000);
-        if (live && b.hit && b.level > energySlow + .3 && now - morphAt > 3500) { morph = Math.max(morph, low ? .5 : 1); morphAt = now; morphSpin = -morphSpin; morphCount++; }
-      }
-      // Music reactivity is always on: sensitivity can be tuned but never switched off, in every experience and palette.
-      beatHit *= Math.exp(-dt / 260);
-      var react = Math.max(LD_RANGES.audio[0], state.audio) * (low ? .35 : 1);
-      var bassL = Math.min(1, (sBass + beatHit * .35) * react * state.bass * 1.6), midL = Math.min(1, sMid * react * 1.5), highL = Math.min(1, sHigh * react * 1.6), energyL = Math.min(1, (sEnergy + beatHit * .2) * react * 1.3);
-      lastLevels = [bassL, midL, highL, energyL];
-      speedNow = ease(speedNow, state.speed * (low ? .4 : 1), dt, 600, 600);
-      moveNow = ease(moveNow, state.movement * (low ? .45 : 1), dt, 600, 600);
-      flow += sec * speedNow * (1 + midL * .5 + energyL * .4) * tempoK;
-      // Experience changes dissolve through a liquid noise front; both experiences render during it, so no frame is black.
-      var wanted = envIds.indexOf(state.env);
-      if (wanted !== envTo) { if (envFrom !== envTo && envMix > .5) envFrom = envTo; envTo = wanted; envMix = 0; }
-      if (envFrom !== envTo) { envMix += dt / (low ? 4200 : 2600); if (envMix >= 1) { envFrom = envTo; envMix = 0; } }
-      runPlayAll(now);
-      var target = targetPalette(), k = 1 - Math.exp(-dt / (2400 / state.colorSpeed * (low ? 1.6 : 1)));
-      for (var pi = 0; pi < 4; pi++) for (var ci = 0; ci < 3; ci++) palette[pi][ci] += (target.c[pi][ci] - palette[pi][ci]) * k;
-      spectralNow += (target.s - spectralNow) * k;
-      colorPhase += sec * (.012 + energyL * .06 + midL * .03) * state.colorSpeed * (low ? .4 : 1);
-      touchHueShift = ease(touchHueShift, touchHueTarget, dt, 900, 1400);
-      // Gravity Point: a damped spring. Held, it pulls in hard; released, it overshoots outward and settles.
-      var gTarget = grav.held ? 1 : 0, K = grav.held ? 42 : 16, D = grav.held ? 10 : 3.6;
-      grav.v += ((gTarget - grav.s) * K - grav.v * D) * sec; grav.s += grav.v * sec;
-      grav.s = Math.max(-.45, Math.min(1.15, grav.s));
-      grav.spin += sec * 1.4 * Math.max(grav.s, 0);
-      if (!grav.held && Math.abs(grav.s) < .002 && Math.abs(grav.v) < .004) { grav.s = 0; grav.v = 0; grav.spin = 0; }
-      // the wave front travels at an even pace (about 1.5 s across the screen), then the new colours simply stay
-      if (wave) { wave.r += sec * (low ? .75 : 1.15); if (wave.r > wave.max) { var q = wave.queued; wave = null; if (q) startWave(q.x, q.y); } }
-      var complexity = state.complexity * .5, detail = state.detail * .6;
-      if (!HIGH_MEMORY_DEVICE) { complexity = Math.min(.7, complexity); detail = Math.min(.9, detail); }
-      morph *= Math.exp(-dt / 2200);
-      var dream = activateDreamShader();
-      // a redraw for a snapshot (no time has passed): show the finished frame again, unchanged
-      if (dream && dt === 0 && dreamHas && dream2 && dreamP && dreamLastNow >= 0) { try { dreamBlit(now); return; } catch (e) {} }
-      if (dream) {
-        var mixEased = envMix * envMix * (3 - 2 * envMix), aspect = W / H, changing = envFrom !== envTo;
-        var useDream = dreamReady();
-        if (useDream) gl.bindFramebuffer(gl.FRAMEBUFFER, dream2.scene.fb);
-        // wait for the incoming experience's program before starting its dissolve (no stall mid-change)
-        if (changing && !glReady('ld-env-' + envTo) && envMix < .02 && !ldForce) { envMix = 0; mixEased = 0; ldWait += dt; if (ldWait > 2500) ldForce = true; }
-        var passes = changing && mixEased > 0 ? [envFrom, envTo] : [changing ? envFrom : envTo];
-        for (var pass = 0; pass < passes.length; pass++) {
-          dream = ldUse(passes[pass]); if (!dream) break;
-          if (pass === 1) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
-          dream.f('envA', passes[pass]); dream.f('envB', passes[pass]); dream.f('envMix', pass === 1 ? mixEased : 0);
-          dream.f('flowT', flow); dream.f('bassL', bassL); dream.f('midL', midL); dream.f('highL', highL); dream.f('energyL', energyL);
-          dream.f('kickL', Math.min(1, kickL * react * state.bass)); dream.f('hatL', Math.min(1, hatL * react));
-          dream.v4a('musX', [Math.min(1, musX[0] * react), musX[1], musX[2], musX[3]]); dream.f('ldPush', push);
-          dream.f('moveAmt', moveNow * .6 * (1 + energyL * .35 + beatHit * .25 * (low ? .4 : 1))); dream.f('detailAmt', detail); dream.f('complexity', complexity);
-          dream.f('brightness', state.brightness); dream.f('quality', HIGH_MEMORY_DEVICE ? 1 : 0);
-          var old = wave ? wave.from : palette;
-          dream.v3('palN0', palette[0]); dream.v3('palN1', palette[1]); dream.v3('palN2', palette[2]); dream.v3('palN3', palette[3]);
-          dream.v3('palO0', old[0]); dream.v3('palO1', old[1]); dream.v3('palO2', old[2]); dream.v3('palO3', old[3]);
-          dream.f('spectral', spectralNow); dream.f('spectralO', wave ? wave.fromS : spectralNow);
-          dream.v4a('colorWave', wave ? [wave.x, wave.y, wave.r, 1] : [0, 0, 0, 0]); dream.f('colorPhase', colorPhase); dream.f('touchHue', touchHueShift);
-          dream.v2('gravPos', (grav.x - .5) * aspect, .5 - grav.y); dream.f('gravStr', grav.s); dream.f('gravSpin', grav.spin);
-          dream.draw(now, null, 0);
-          if (pass === 1) gl.disable(gl.BLEND);
-        }
-        if (useDream) {
-          try {
-            var st = dreamStyle(mixEased), into = dreamCur ? dream2.h0 : dream2.h1, from = dreamCur ? dream2.h1 : dream2.h0;
-            var C = dreamP.comp, P = dreamP.compProg;
-            glUse('ld-dream', LD_DREAM_SHADER);
-            gl.bindFramebuffer(gl.FRAMEBUFFER, into.fb);
-            dreamTex(P, 'scene', 0, dream2.scene.tex); dreamTex(P, 'hist', 1, from.tex);
-            C.f('flowT', flow); C.f('bassL', bassL); C.f('midL', midL); C.f('highL', highL); C.f('energyL', energyL);
-            C.f('kickL', Math.min(1, kickL * react * state.bass)); C.f('hatL', Math.min(1, hatL * react));
-            C.f('morph', morph); C.f('morphSpin', morphSpin); C.f('hasHist', dreamHas ? 1 : 0); C.f('lowM', low ? 1 : 0);
-            C.f('quality', HIGH_MEMORY_DEVICE ? 1 : 0); C.f('stepK', Math.min(2.5, dt / 33.3)); C.f('moveK', moveNow);
-            C.v4a('musX', [Math.min(1, musX[0] * react), musX[1], musX[2], musX[3]]);
-            C.v4a('dreamA', st.a); C.v4a('dreamB', st.b);
-            C.v2('gravPos', (grav.x - .5) * aspect, .5 - grav.y); C.f('gravStr', grav.s);
-            C.v2('kickPos', kickPos[0], kickPos[1]);
-            C.v3('palA', palette[1]); C.v3('palB', palette[2]); C.v3('palC', palette[3]);
-            C.draw(now, null, 0);
-            dreamCur = dreamCur ? 0 : 1; dreamHas = 1; dreamLastNow = now;
-            dreamBlit(now);
-          } catch (e) { dreamFree(); dreamFailed = true; gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
-        }
-        if (!changing) { ldWait = 0; ldForce = false; }
-        frames++;
-        if (!firstFrame) { firstFrame = true; requestAnimationFrame(function () { if (glc && alive) glc.style.opacity = '1'; }); }
-      } else drawFallback(flow, bassL, highL, state.brightness);
-      if (frames % 30 === 1) paintBackdrop();
-    }
-    loop(draw, 30);
-  }
 
   // ==================================================================
   // NIGHT DRIVE — a continuous journey along a neon highway through
@@ -1695,6 +532,9 @@ void main(){
   vec3 ground = roadMix < 1. ? ndGround(xr, wz, fade) : vec3(0.);
   if(edge < HALF+1.6){
    float grain = noise(vec2(xr*2.4, wz*2.4))*.5 + noise(vec2(xr*9., wz*9.))*.25;
+   // fine asphalt texture close to the camera (it fades out before it could shimmer in the distance)
+   float near3 = fade*fade*fade;
+   grain += (noise(vec2(xr*31., wz*31.)) - .5)*.5*near3*smoothstep(.55, .9, fade);
    vec3 road = vec3(.024,.025,.040) + grain*.018;
    // headlights: two overlapping pools of cool light reaching down the road, dipping and lifting as
    // the suspension rides the bass (the beams ride with the driver's seat, not with the lens)
@@ -1706,8 +546,11 @@ void main(){
    float lanePos = fract(edge/3.7);
    float track = (exp(-pow((lanePos - .27)*8., 2.)) + exp(-pow((lanePos - .73)*8., 2.)))*smoothstep(.0, .4, fade);
    road *= 1. - .16*track;
-   float stone = step(.94, hash(floor(vec2(xr*7., wz*7.))))*fade*fade*fade;
-   road += vec3(.55,.6,.75)*stone*.035;
+   // (each stone is a small round glint at its own place in its cell, never a square tile)
+   vec2 sg = vec2(xr, wz)*6.5; vec2 si = floor(sg); float sh = hash(si);
+   vec2 sf = fract(sg) - .5 - (vec2(fract(sh*13.7), fract(sh*31.1)) - .5)*.6;
+   float stone = step(.86, sh)*exp(-dot(sf, sf)*55.)*near3;
+   road += vec3(.55,.6,.75)*stone*.06;
    // wet sheen: the sky smeared down the asphalt
    float wet = (1.-smoothstep(.1,1.05,edge/HALF));
    road += mix(cB, cC, .45) * .022 * wet * (1.-night*.45);
@@ -1757,8 +600,11 @@ void main(){
    #ifdef ND_SKYTEX
    // the wet road mirrors the actual sky (moon, planet, galaxy, clouds), rippled a little
    {
-    vec2 rip = vec2((noise(vec2(xr*.6, wz*.25)) - .5)*.006*fade, ring*.01);
-    vec4 refl = (ndMirror(rip) + ndMirror(rip + vec2(0., 2./res.y)))*.5;
+    // (two taps set apart sideways and stretched toward you: a rough wet surface smears what it mirrors,
+    //  so hard shapes in the sky and treeline never land on the road as hard-edged stripes)
+    vec2 rip = vec2((noise(vec2(xr*.6, wz*.25)) - .5)*.012*fade, ring*.01);
+    vec2 sp = vec2(.006 + .01*fade, 0.);
+    vec4 refl = (ndMirror(rip + sp) + ndMirror(rip - sp + vec2(0., .006)))*.5;
     mirror = mix(mirror, refl.rgb*.9 + mirror*.15, refl.a);
    }
    #endif
@@ -2823,6 +1669,10 @@ vec3 ndOverlay(vec3 col, vec3 rd, vec2 uv, float t){
  // ---- the far ranks: silhouettes fading into moonlit haze, a veil of mist between each ----
  for(int li=4; li>=1; li--){ float lf = float(li);
   if(lf > 3. + q) continue;
+  // mist lying at the foot of this rank (laid before the rank's own trees, and on both sides of the road
+  // alike: it used to be skipped wherever the rank had no tree to draw, which left a seam down the road)
+  float my = P.y + .012*lf;
+  col = mix(col, fog*1.55 + efMoon()*.02, (1. - smoothstep(-.05, .06, my))*smoothstep(-.12, -.02, P.y)*.18);
   float L = (lf == 4. ? 230. : (lf == 3. ? 132. : (lf == 2. ? 78. : 47.)))*FS, S = (10. + lf*3.)*FS;
   // one step of the road-curve correction is plenty this far out
   float zd = (side*L + efRoadX(L/max(abs(P.x),.02)))/P.x;
@@ -2847,9 +1697,6 @@ vec3 ndOverlay(vec3 col, vec3 rd, vec2 uv, float t){
     gSkyOpen = 0.;
    }
   }
-  // mist lying at the foot of this rank
-  float my = P.y + .012*lf;
-  col = mix(col, fog*1.55 + efMoon()*.02, (1. - smoothstep(-.05, .06, my))*smoothstep(-.12, -.02, P.y)*.18);
  }
  // ---- the near trees: two ranks with full detail, farthest first ----
  for(int li=1; li>=0; li--){ float lf = float(li);
@@ -3156,12 +2003,12 @@ vec3 ndRoadFx(vec3 road, float xr, float wz, float edge, float fade){
 `;
 
   var ND_WORLDS = [
-    // glx: render scale on the 2 GB box. With the sky cached, Celestial Rings and Cosmic Highway cost less
-    // per frame than before, so they draw more pixels; the forest's trees are drawn every frame.
-    { id: 'rings', name: 'CELESTIAL RINGS', frag: ND_CELESTIAL_RINGS, glx: .82 },
-    { id: 'cosmic', name: 'COSMIC HIGHWAY', frag: ND_COSMIC_HIGHWAY, glx: .75 },
-    { id: 'forest', name: 'ENCHANTED FOREST', frag: ND_ENCHANTED_FOREST, glx: .7 },
-    { id: 'totality', name: 'TOTALITY', frag: ND_TOTALITY, glx: .86 }
+    // cost: how heavy a world is to draw, in governor levels. It only shifts the first guess for a world
+    // not driven yet (the forest's trees are drawn every frame); after that each world is measured.
+    { id: 'rings', name: 'CELESTIAL RINGS', frag: ND_CELESTIAL_RINGS, cost: 0 },
+    { id: 'cosmic', name: 'COSMIC HIGHWAY', frag: ND_COSMIC_HIGHWAY, cost: 1 },
+    { id: 'forest', name: 'ENCHANTED FOREST', frag: ND_ENCHANTED_FOREST, cost: 2 },
+    { id: 'totality', name: 'TOTALITY', frag: ND_TOTALITY, cost: 0 }
   ];
   var ND_PALETTES = [
     ['ultraviolet', 'ULTRAVIOLET', [.25, .72, 1], [.52, .35, 1], [1, .35, .85], [.25, .95, .82]],
@@ -3249,7 +2096,7 @@ void main(){
   var NDP_COMP = `
 uniform sampler2D scene, glowA, glowB, streak, prev;
 uniform vec2 vp, upv, pvp;
-uniform float mblur, bloomK, hazeK, grainK, fadeIn, xf, wRain, wSnow, flash, wspeed;
+uniform float mblur, bloomK, hazeK, grainK, fadeIn, xf, wRain, wSnow, flash, wspeed, sharpK;
 uniform vec3 tint;
 // Changing world: the new world opens out from the vanishing point through a soft, ragged edge, while the
 // last picture of the old one keeps rushing toward you (it is zoomed in as it goes), so the drive never stops.
@@ -3270,6 +2117,15 @@ void main(){
  vec3 c = S(uv);
  if(dot(st, st) > 1e-7){
   c = c*.28 + S(uv - st*.25)*.24 + S(uv - st*.5)*.2 + S(uv - st*.75)*.16 + S(uv - st)*.12;
+ } else if(sharpK > .001){
+  // contrast-adaptive sharpening (sky, horizon and scenery): edges and stars are drawn crisply, most where
+  // the picture is rendered below the screen's own resolution; flat areas and strong edges are left alone
+  vec2 px = 1./res;
+  vec3 n = S(uv + vec2(0., px.y)), s2 = S(uv - vec2(0., px.y)), e2 = S(uv + vec2(px.x, 0.)), w2 = S(uv - vec2(px.x, 0.));
+  vec3 mn = min(c, min(min(n, s2), min(e2, w2))), mx = max(c, max(max(n, s2), max(e2, w2)));
+  vec3 amp = sqrt(clamp(min(mn, 1. - mx)/max(mx, vec3(.002)), 0., 1.));
+  vec3 wgt = amp*(-1./mix(8., 5., sharpK));
+  c = max((c + (n + s2 + e2 + w2)*wgt)/(1. + 4.*wgt), 0.);
  }
  // a little lens colour fringing toward the corners
  vec2 d0 = uv - .5; float e = dot(d0, d0);
@@ -3330,6 +2186,119 @@ void main(){
 }
 `;
 
+
+  // ---- Night Drive: automatic picture quality (the same idea as the Liquid Dreams X governor) ----
+  // Night Drive used to be drawn at a fixed share of the screen and at most 30 frames a second (20 on a
+  // 2 GB box). Now every frame is timed and the picture finds the best the box can hold by itself:
+  // ten sharpness levels (30% of the screen up to the full screen) and three steady frame rates (every
+  // screen refresh, every second one, every third one: 60 / 30 / 20 on a 60 Hz screen). It steps up
+  // when frames arrive on time, steps down when they are late, prefers a smooth rate over a few more
+  // pixels, backs off when the box reports heat, and remembers what each world could hold on this
+  // graphics chip, so the next drive starts already tuned. Nothing to set up and nothing to run.
+  var ND_LEVELS = [.3, .36, .42, .5, .58, .66, .76, .86, .94, 1];
+  function ndGpuName() {
+    try { var e = gl.getExtension('WEBGL_debug_renderer_info'); return String((e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || 'unknown'); } catch (er) { return 'unknown'; }
+  }
+  // first guess, before anything has been measured: 1 (weakest) to 8, from the chip's name and the RAM
+  function ndGpuPower(name) {
+    var r = String(name || '').toLowerCase(), m;
+    if ((m = /adreno[^0-9]*(\d)\d\d/.exec(r))) return +m[1] >= 7 ? 8 : +m[1] === 6 ? 6 : +m[1] === 5 ? 4 : 2;
+    if ((m = /mali-g(\d+)/.exec(r))) return +m[1] >= 76 ? 6 : +m[1] >= 71 ? 5 : +m[1] >= 51 ? 3 : 2;
+    if (/mali-t[78]/.test(r)) return 2;
+    if (/mali|powervr|sgx|vivante|videocore/.test(r)) return 1;
+    if (/apple|nvidia|geforce|radeon|intel/.test(r)) return 7;
+    return reportedMemoryGb >= 6 ? 5 : reportedMemoryGb >= 4 ? 4 : 2;
+  }
+  function ndGovernor(onChange) {
+    var G = { div: 2, level: 2, vs: 16.67, vsN: 0, lastRaf: 0, lastDraw: 0, phase: 0, win: { n: 0, late: 0, sum: 0, skip: 20 }, stable: 0, good: 0, lastUpAt: -1, winIndex: 0,
+      ceil: 99, ceilUntil: 0, ceilBackoff: 30000, probing: false, retryAt: 0, retryBackoff: 60000, thermal: 0, thermalAt: 0, thermalCap: false, downs: [],
+      gpu: ndGpuName(), world: '', cost: 0, source: '', changes: 0, drawn: 0, late: 0, locked: false, lastDt: 16.67 };
+    function read() { try { var v = N.pref ? N.pref('nd.perf') : ''; var o = v ? JSON.parse(v) : null; return o && o.gpu === G.gpu && o.worlds ? o : null; } catch (e) { return null; } }
+    function reset() { G.win = { n: 0, late: 0, sum: 0, skip: 20 }; G.stable = 0; }
+    function clampLevel() { G.level = Math.max(0, Math.min(ND_LEVELS.length - 1, G.level)); G.div = Math.max(1, Math.min(3, G.div)); }
+    function apply() { clampLevel(); G.changes++; reset(); onChange(G); }
+    G.scale = function () { return ND_LEVELS[G.level]; };
+    G.save = function () {
+      if (G.locked || !G.world) return;
+      try {
+        var all = read() || { gpu: G.gpu, worlds: {} };
+        all.worlds[G.world] = { div: G.div, level: G.level };
+        all.base = G.level - (G.div - 1) * 3 + G.cost;
+        ndSave('nd.perf', JSON.stringify(all));
+      } catch (e) {}
+    };
+    // a world starts from what it held last time; a world not driven yet starts from what the others
+    // learned (shifted by how heavy it is); with nothing learned, from the chip's name
+    G.load = function (worldId, cost) {
+      G.world = worldId; G.cost = cost || 0;
+      var all = read(), w = all && all.worlds[worldId];
+      if (w && ND_LEVELS[w.level] && w.div >= 1 && w.div <= 3) { G.div = w.div; G.level = w.level; G.source = 'remembered'; }
+      else {
+        // one number for "how much this box can do": the level it holds at every refresh (negative = needs a slower rate)
+        var base = all && isFinite(all.base) ? all.base - G.cost : Math.round(ndGpuPower(G.gpu) * 1.5 - 5) - G.cost;
+        if (base >= 2) { G.div = 1; G.level = base; } else if (base >= -1) { G.div = 2; G.level = base + 3; } else { G.div = 3; G.level = base + 6; }
+        G.source = all && isFinite(all.base) ? 'learned from other worlds' : 'first guess from the chip';
+      }
+      G.probing = false; G.good = 0; G.ceil = 99; G.ceilUntil = 0; clampLevel(); reset();
+    };
+    function down(now) {
+      if (G.good >= 10) G.downs.push(now);   // a step down after a long steady spell: the box is slowing (heat)
+      G.stable = 0; G.good = 0;
+      if (G.probing) {   // the try at a faster rate failed: back to the slower one, and wait longer before the next try
+        G.probing = false; G.div++; G.level += 3; G.retryAt = now + G.retryBackoff; G.retryBackoff = Math.min(600000, G.retryBackoff * 2); return apply();
+      }
+      if (G.lastUpAt >= 0 && G.winIndex - G.lastUpAt <= 2) { G.ceil = G.level - 1; G.ceilUntil = now + G.ceilBackoff; G.ceilBackoff = Math.min(300000, G.ceilBackoff * 2); }
+      var floor = G.div < 3 ? 2 : 0;   // below this a slower, steady rate looks better than a blurrier picture
+      if (G.level > floor) G.level--;
+      else if (G.div < 3) { G.div++; G.level += 2; G.retryAt = now + G.retryBackoff; }
+      else return;
+      apply();
+    }
+    function up(now) {
+      var top = Math.min(ND_LEVELS.length - 1, now < G.ceilUntil ? G.ceil : 99, G.thermalCap ? 4 : 99);
+      // smoothness first: once the picture is reasonably sharp, spare power goes to a faster rate
+      if (G.div > 1 && G.level >= 5 && now > G.retryAt && !G.thermalCap) { G.div--; G.level -= 3; G.probing = true; return apply(); }
+      if (G.level < top) { G.level++; G.lastUpAt = G.winIndex; apply(); }
+    }
+    // called on every screen refresh; true when this refresh should be drawn
+    G.tick = function (now) {
+      var d = now - G.lastRaf; G.lastRaf = now;
+      if (d > 5 && d < 45) { if (d < G.vs * .8) G.vs += (d - G.vs) * .3; else if (d < G.vs * 1.25 || G.vsN < 5) G.vs += (d - G.vs) * (G.vsN < 20 ? .2 : .02); G.vsN++; }
+      // by the clock, not by counting calls: a frame that overran its refresh must not push the next one a whole refresh later
+      if (G.div > 1 && G.lastDraw && now - G.lastDraw < G.vs * (G.div - .5)) return false;
+      var dt = G.lastDraw ? now - G.lastDraw : G.vs * G.div; G.lastDraw = now; G.lastDt = dt;
+      if (document.hidden || dt > 400) { reset(); return true; }   // back from a pause: that gap is not a slow frame
+      G.frame(now, dt);
+      return true;
+    };
+    G.frame = function (now, dt) {
+      var tgt = G.vs * G.div, w = G.win;
+      G.drawn++; if (dt > tgt * 1.45) G.late++;
+      if (G.locked) return;
+      if (w.skip > 0) { w.skip--; return; }
+      w.n++; w.sum += dt; if (dt > tgt * 1.45) w.late++;
+      if (w.n < 60 && (w.sum < 1500 || w.n < 12)) return;
+      var mean = w.sum / w.n, lateShare = w.late / w.n;
+      G.win = { n: 0, late: 0, sum: 0, skip: 0 }; G.winIndex++;
+      if (now - G.thermalAt > 5000) {
+        G.thermalAt = now;
+        try { if (A && A.thermalStatus) G.thermal = Number(A.thermalStatus()) || 0; } catch (e) {}
+        G.downs = G.downs.filter(function (t) { return now - t < 180000; });
+        G.thermalCap = G.thermal >= 3 || (G.thermalCap && G.thermal >= 2) || G.downs.length >= 3;
+        if (G.thermal >= 3 && (G.div === 1 || G.level > 4)) { G.div = Math.max(2, G.div); G.level = Math.min(G.level, 4); G.retryAt = now + 300000; return apply(); }
+      }
+      if (lateShare > .1 || mean > tgt * 1.12) { if (mean > tgt * 2 && G.level > 3 && !G.probing) G.level--; down(now); }
+      else if (lateShare <= .02 && mean < tgt * 1.05) {
+        if (G.probing) { G.probing = false; G.retryBackoff = 60000; }
+        G.good++;
+        if (++G.stable >= 2) { G.stable = 0; up(now); }
+        if (G.good === 3 || G.winIndex % 10 === 0) { G.source = 'measured'; G.save(); }
+      } else G.stable = 0;
+    };
+    G.stats = function () { return { fps: 1000 / (G.vs * G.div), refreshHz: 1000 / G.vs, every: G.div, level: G.level, scale: ND_LEVELS[G.level], source: G.source, gpu: G.gpu, thermal: G.thermal, thermalCap: G.thermalCap, changes: G.changes, drawn: G.drawn, late: G.late }; };
+    return G;
+  }
+
   var MET_A = ['mA0', 'mA1', 'mA2'], MET_B = ['mB0', 'mB1', 'mB2'];
   function nightDrive() {
     var world = ndWorld(N.pref('ndWorld') || 'rings');
@@ -3353,10 +2322,11 @@ void main(){
     }
     var speed = ndFind(ND_SPEEDS, N.pref('ndSpeed') || 'cruise');
     var react = N.pref('ndReact') !== '0';
-    var oldGLX = GLX;
-    GLX = HIGH_MEMORY_DEVICE ? 1.05 : .70;
+    var oldGLX = GLX, gov = null;
+    // the picture's size follows the governor: a share of the screen (never wider than 1920 pixels)
+    function govSize() { GLX = Math.min(gov.scale(), 1920 / Math.max(1, layer.clientWidth)) / S; size(); }
     var quality = HIGH_MEMORY_DEVICE ? 1 : 0;
-    var travel = 0, lastNow = 0, frames = 0, beat = null, g = null, failed = false, surge = 0, fadeStart = 0;
+    var travel = 0, lastNow = 0, frames = 0, beat = null, g = null, failed = false, surge = 0, fadeStart = 0, resized = false;
     // Music comes from the shared analyser in visuals.js (six bands, kick / snare / hat onsets, tempo),
     // falling back to the older three-band feed. Every element listens to its own part of the sound.
     var NM = window.NXV && NXV.musicTick ? NXV : null;
@@ -3593,13 +2563,16 @@ void main(){
         api.v2('vp', vpU[0], vpU[1]); api.v2('upv', upU[0], upU[1]); api.v2('pvp', pvpU[0], pvpU[1]); api.f('xf', xf);
         api.f('mblur', mblurNow); api.f('bloomK', .75 + (react ? mus.bass * .3 : 0)); api.f('hazeK', .55 + (react ? mus.mid * .25 : 0));
         api.f('grainK', .045); api.f('fadeIn', fk); api.v3('tint', palette[2]);
+        api.f('sharpK', into ? 0 : Math.max(.35, Math.min(1, 1.15 - (gov ? gov.scale() : 1) * .7)));
         api.f('wRain', wxCur.rain); api.f('wSnow', wxCur.snow); api.f('flash', flash); api.f('wspeed', wspeed);
       }, now);
       gl.activeTexture(gl.TEXTURE0);
     }
     function build() {
-      var want = HIGH_MEMORY_DEVICE ? 1.05 : (world.glx || .7);
-      if (GLX !== want) { GLX = want; size(); }
+      if (!ensureGl()) { failed = true; text('xpMid', 'NIGHT DRIVE NEEDS WEBGL GRAPHICS'); $('xpMid').style.color = '#9fd0ff'; return false; }
+      if (!gov) gov = ndGovernor(function () { resized = true; });
+      else gov.save();
+      gov.load(world.id, world.cost || 0); govSize(); resized = false;
       skyFree(); twoPass = false; gSky = null;
       postOk = !!ensureGl() && postPrograms() && postTarget();
       PD = postOk ? '#define ND_POST\n' : '';
@@ -3672,6 +2645,8 @@ void main(){
     if (!failed) loop(function (now) {
       var dt = lastNow ? Math.min(.1, (now - lastNow) / 1000) : .016;
       lastNow = now;
+      // the governor asked for a new picture size: it changes here, just before the frame is drawn, so no blank frame shows
+      if (resized) { resized = false; govSize(); }
       listen(now, dt);
       for (var pi = 0; pi < 4; pi++) pulseT[pi] += dt;
       burstAge += dt;
@@ -3709,7 +2684,7 @@ void main(){
       g.draw(now, mus, 0);
       if (postOk) { var fk0 = Math.min(1, (now - fadeStart) / 1600); runPost(now, postOk && fadeStart ? fk0 * fk0 * (3 - 2 * fk0) : 1); }
       frames++;
-    }, 30);
+    }, 60, 20, gov);
     function setUniforms(g, now) {
       g.f('travel', travel);
       g.f('night', nightCur);
@@ -3750,6 +2725,7 @@ void main(){
       clearTimeout(idleTimer);
       layer.removeEventListener('pointerdown', wake);
       layer.classList.remove('nd-idle');
+      try { if (gov) gov.save(); } catch (e) {}
       GLX = oldGLX;
       beat = null;
       skyFree(); postFree();
@@ -3757,7 +2733,7 @@ void main(){
     };
     XP.ndDebug = function () {
       return { world: world.id, palette: palette[0], time: timeOfNight[0], speed: speed[0], react: react,
-        travel: travel, frames: frames, gl: !!g, quality: quality, glx: GLX, fade: fadeStart ? Math.min(1, (lastNow - fadeStart) / 1600) : 0,
+        travel: travel, frames: frames, gl: !!g, quality: quality, glx: GLX, governor: gov ? gov.stats() : null, fade: fadeStart ? Math.min(1, (lastNow - fadeStart) / 1600) : 0,
         idle: layer.classList.contains('nd-idle'), controls: !!ui.parentNode, beat: !!beat, twoPass: twoPass, film: postOk, skyAt: skyAt, size: glc ? [glc.width, glc.height] : null,
         music: { live: mus.live, kick: mus.k, bass: mus.bass, mid: mus.mid, high: mus.high, hat: mus.hat, snare: mus.snare, energy: mus.e },
         weather: { pick: weatherSel[0], rain: wxCur.rain, snow: wxCur.snow, fog: wxCur.fog, flash: flash }, night: nightCur, nightTarget: nightTarget(),
@@ -3765,8 +2741,8 @@ void main(){
     };
   }
 
-  // LIQUID DREAMS X (experimental): a separate engine in liquidx.js with its own canvas, loaded the first
-  // time it is opened. The original Liquid Dreams above is not involved and is left exactly as it was.
+  // LIQUID DREAMS X: its engine is in liquidx.js with its own canvas, loaded the first time it is opened.
+  // It replaced the original Liquid Dreams, whose five kept scenes now live there as worlds.
   function liquidX() {
     function begin() {
       if (running !== 'liquidx' || !window.LDX || LDX.running()) return;
@@ -3791,14 +2767,14 @@ void main(){
     // Switch between the five visuals without leaving Visuals: the last frame dissolves over the new one.
     switchTo: function (name) { if (!isVisual(name)) return; NXV.snapshot(); XP.open(name); },
     open: function (name, opts) {
-      var known = isVisual(name) || ({ holo: 1, webcams: 1, clockface: 1, lyrics: 1, liquiddreams: 1, nightdrive: 1, liquidx: 1 })[name];
+      if (name === 'liquiddreams') name = 'liquidx';   // the old name (saved layouts, voice) opens Liquid Dreams X
+      var known = isVisual(name) || ({ webcams: 1, clockface: 1, lyrics: 1, nightdrive: 1, liquidx: 1 })[name];
       if (!known) return false;
       XP.close(true);
       layer.classList.remove('hidden');
-      layer.classList.toggle('liquid-dreams', name === 'liquiddreams');
       layer.classList.toggle('night-drive', name === 'nightdrive');
       layer.classList.remove('nd-idle');
-      $('xpClose').style.display = name === 'liquiddreams' ? 'none' : '';
+      $('xpClose').style.display = '';
       size();
       XP.active = true;
       XP.current = name;
@@ -3808,7 +2784,7 @@ void main(){
       text('xpTop'); text('xpMid'); text('xpBottom');
       $('xpMid').style.color = '#fff'; $('xpMid').style.top = ''; $('xpMid').style.transform = '';
       if (isVisual(name)) { cv.style.visibility = 'hidden'; if (!NXV.start(name, opts)) { cv.style.visibility = ''; text('xpMid', 'This screen needs WebGL graphics for Visuals'); } return true; }
-      ({ holo: holo, webcams: webcams, clockface: clockface, lyrics: lyrics, liquiddreams: liquidDreams, nightdrive: nightDrive, liquidx: liquidX })[name]();
+      ({ webcams: webcams, clockface: clockface, lyrics: lyrics, nightdrive: nightDrive, liquidx: liquidX })[name]();
       return true;
     },
     close: function (quiet) {
@@ -3838,70 +2814,6 @@ void main(){
   };
   $('xpClose').addEventListener('click', function (e) { e.stopPropagation(); XP.close(); if (window.onXpUserClose) window.onXpUserClose(); });
   window.addEventListener('resize', function () { if (XP.active) size(); });
-
-
-  // ------------------------------------------------------------------
-  // 5. HOLOGRAM — talking 3D Nexus. Tap it to talk.
-  // ------------------------------------------------------------------
-  function holo() {
-    var pts = [], NPTS = 260;
-    for (var i = 0; i < NPTS; i++) { // even points on a sphere
-      var y = 1 - (i / (NPTS - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
-      pts.push([Math.cos(th) * r, y, Math.sin(th) * r]);
-    }
-    var energy = 0, listening = false;
-    loop(function (now) {
-      var talk = window.Nexus.speaking ? (.35 + .65 * Math.abs(Math.sin(now * .018) * Math.sin(now * .007 + 1))) : 0;
-      energy += ((listening ? .5 : talk) - energy) * .3;
-      cx.fillStyle = '#00060c'; cx.fillRect(0, 0, W, H);
-      var cxp = W / 2, cyp = H * .46, R = Math.min(W, H) * (.28 + energy * .04);
-      var a = now * .0004, ca = Math.cos(a), sa = Math.sin(a), tilt = .35, ct = Math.cos(tilt), st = Math.sin(tilt);
-      // glow
-      var g = cx.createRadialGradient(cxp, cyp, 0, cxp, cyp, R * 1.6);
-      g.addColorStop(0, 'rgba(0,220,255,' + (.18 + energy * .3) + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      cx.fillStyle = g; cx.fillRect(0, 0, W, H);
-      for (var i = 0; i < NPTS; i++) {
-        var p = pts[i];
-        var wob = 1 + energy * .12 * Math.sin(now * .01 + i);
-        var x = p[0] * ca - p[2] * sa, z = p[0] * sa + p[2] * ca, y = p[1];
-        var y2 = y * ct - z * st, z2 = y * st + z * ct;
-        var depth = (z2 + 1.4) / 2.4;
-        cx.fillStyle = 'rgba(' + (120 + 135 * energy | 0) + ',240,255,' + (.25 + depth * .75) + ')';
-        var sz = (1 + depth * 2) * (S * 2);
-        cx.fillRect(cxp + x * R * wob - sz / 2, cyp + y2 * R * wob - sz / 2, sz, sz);
-      }
-      // voice wave "mouth"
-      cx.beginPath();
-      for (var k = 0; k <= 60; k++) {
-        var u = k / 60, xx = cxp - R * .9 + u * R * 1.8;
-        var yy = cyp + R * 1.35 + Math.sin(u * 18 + now * .02) * Math.sin(u * Math.PI) * (2 + energy * H * .06);
-        if (k) cx.lineTo(xx, yy); else cx.moveTo(xx, yy);
-      }
-      cx.strokeStyle = 'rgba(61,255,154,' + (.4 + energy * .6) + ')'; cx.lineWidth = Math.max(1, 2 * S * 2); cx.stroke();
-      // scanlines
-      cx.fillStyle = 'rgba(0,0,0,.18)';
-      for (var s2 = (now / 40 | 0) % 4; s2 < H; s2 += 4) cx.fillRect(0, s2, W, 1);
-    }, 30);
-
-    text('xpTop', 'HOLOGRAPHIC INTERFACE · NEXUS');
-    text('xpBottom', 'TAP THE HOLOGRAM TO TALK');
-    if (N.sayVoiceLine) N.sayVoiceLine('holo', true); else N.say('Hologram projection online. I am Nexus. Tap me, and talk to me.');
-    var busy = false;
-    layer.onclick = function () {
-      if (busy) return; busy = true;
-      N.stopTalking();
-      listening = true; text('xpBottom', 'LISTENING…');
-      N.listen().then(function (res) {
-        listening = false;
-        if (typeof res !== 'string' || !res.trim()) { busy = false; N.resumeAfterTalk(); text('xpBottom', 'DIDN\'T CATCH THAT · TAP TO TRY AGAIN'); return; }
-        text('xpBottom', '“' + N.esc(res) + '”');
-        return N.handleSpeech(res).then(function () { busy = false; N.resumeAfterTalk(); text('xpBottom', 'TAP THE HOLOGRAM TO TALK'); },
-          function () { busy = false; N.resumeAfterTalk(); });
-      });
-    };
-  }
-
-
 
 
   // ==================================================================
@@ -4096,92 +3008,148 @@ void main(){
 
 
 
-  // ---------------- CLOCK FACE: tap to change style ----------------
+  // ---------------- CLOCK: four faces, tap to change ----------------
+  // Drawn by the browser itself (text and vector shapes at the screen's own resolution), not on the
+  // low-resolution drawing canvas the old clock used, so every edge is sharp on any screen. Faces:
+  //   HORIZON      a large thin-weight time over a hairline that fills across each minute
+  //   CHRONOGRAPH  an analogue watch: brushed dial, applied indices, faceted hands, sweeping seconds
+  //   ORBIT        three fine rings (hours, minutes, seconds) round the time
+  //   EDITORIAL    the time in words, set like a magazine title
+  // The accent colour follows the time of day, the time is the corrected local time (not the box's own
+  // clock, which can be wrong), and the whole face drifts a few pixels each minute so nothing burns in
+  // when it runs as the screensaver.
   function clockface() {
-    var STY = ['NEON', 'FLIP', 'LUXURY', 'HOLO RING', 'WORDS'], si = Math.max(0, STY.indexOf(N.pref ? N.pref('clockStyle') : ''));
-    var b = beatTracker(), lt = performance.now(), flipPrev = '', flipAt = 0;
-    var DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'], MON = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+    var STY = ['HORIZON', 'CHRONOGRAPH', 'ORBIT', 'EDITORIAL'], si = Math.max(0, STY.indexOf(N.pref ? N.pref('clockStyle') : ''));
+    var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    var NS = 'http://www.w3.org/2000/svg';
     function save() { try { if (A) A.setPref('clockStyle', STY[si]); else localStorage.setItem('p_clockStyle', STY[si]); } catch (e) {} }
-    layer.onclick = function (e) { if (e.target.closest && e.target.closest('#xpClose,#xpNext')) return; if (N.saver && N.saver()) { N.saverOff(); XP.close(); return; } si = (si + 1) % STY.length; save(); text('xpBottom', 'TAP FOR ANOTHER STYLE · ' + STY[si]); };
-    text('xpTop', ''); text('xpBottom', N.saver && N.saver() ? 'TAP TO GO BACK' : 'TAP FOR ANOTHER STYLE · ' + STY[si]);
-    function wx() { var w = N.weather ? N.weather() : null; return w ? w.temp + '° · ' + String(w.desc || '').toUpperCase() : ''; }
-    function words(h, m) {
-      var n = ['TWELVE', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN'], r = Math.round(m / 5) * 5, hh = h % 12;
-      if (r === 60) { r = 0; hh = (hh + 1) % 12; }
-      var mins = { 0: '', 5: 'FIVE PAST', 10: 'TEN PAST', 15: 'QUARTER PAST', 20: 'TWENTY PAST', 25: 'TWENTY-FIVE PAST', 30: 'HALF PAST', 35: 'TWENTY-FIVE TO', 40: 'TWENTY TO', 45: 'QUARTER TO', 50: 'TEN TO', 55: 'FIVE TO' }[r];
-      if (r > 30) hh = (hh + 1) % 12;
-      return ['IT IS', mins, n[hh], r === 0 ? "O'CLOCK" : ''].filter(Boolean);
+    function nowParts() {
+      var off = parseInt(N.pref ? N.pref('utcoff') : '', 10), ms = Date.now(), d;
+      if (isNaN(off)) { d = new Date(ms); return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() + d.getMilliseconds() / 1000, dow: d.getDay(), day: d.getDate(), mon: d.getMonth() }; }
+      d = new Date(ms + off * 1000);
+      return { h: d.getUTCHours(), m: d.getUTCMinutes(), s: d.getUTCSeconds() + d.getUTCMilliseconds() / 1000, dow: d.getUTCDay(), day: d.getUTCDate(), mon: d.getUTCMonth() };
     }
-    loop(function (now) {
-      var dt = Math.max(0, Math.min(.08, (now - lt) / 1000)); lt = now;
-      b.tick(now);
-      var d = new Date(), h = d.getHours(), m = d.getMinutes(), sec = d.getSeconds() + d.getMilliseconds() / 1000;
-      var h12 = ((h + 11) % 12) + 1, hm = h12 + ':' + (m < 10 ? '0' : '') + m, ap = h < 12 ? 'AM' : 'PM';
-      var date = DAYS[d.getDay()] + ' · ' + MON[d.getMonth()] + ' ' + d.getDate(), U = Math.min(W, H), st = STY[si];
-      cx.globalCompositeOperation = 'source-over'; cx.globalAlpha = 1; cx.textAlign = 'center'; cx.textBaseline = 'middle';
-      if (st === 'NEON') {
-        cx.fillStyle = '#03030a'; cx.fillRect(0, 0, W, H);
-        var hue = (now / 120) % 360;
-        cx.font = '800 ' + Math.round(U * .42) + 'px sans-serif';
-        for (var g = 3; g >= 0; g--) { cx.globalAlpha = g ? .18 : 1; cx.fillStyle = g ? 'hsl(' + hue + ',100%,60%)' : '#fff'; cx.shadowColor = 'hsl(' + hue + ',100%,60%)'; cx.shadowBlur = g ? 0 : U * .04;
-          cx.fillText(hm, W / 2 + (g ? Math.sin(g) * U * .008 * g : 0), H * .44 + (g ? g * U * .004 : 0)); }
-        cx.shadowBlur = 0; cx.globalAlpha = 1;
-        cx.font = '700 ' + Math.round(U * .06) + 'px monospace'; cx.fillStyle = 'hsl(' + hue + ',100%,75%)';
-        cx.fillText(ap + '  ·  :' + (Math.floor(sec) < 10 ? '0' : '') + Math.floor(sec), W / 2, H * .7);
-        cx.font = '600 ' + Math.round(U * .045) + 'px monospace'; cx.fillStyle = '#9fb3d9'; cx.fillText(date + (wx() ? '   ·   ' + wx() : ''), W / 2, H * .82);
-      } else if (st === 'FLIP') {
-        cx.fillStyle = '#0b0b0d'; cx.fillRect(0, 0, W, H);
-        var digits = (h12 < 10 ? '0' : '') + h12 + (m < 10 ? '0' : '') + m;
-        if (digits !== flipPrev) { flipAt = now; } var fp = Math.min(1, (now - flipAt) / 350);
-        var cw = U * .26, ch = U * .4, gap = U * .025, x0 = W / 2 - (cw * 4 + gap * 3 + U * .06) / 2, y0 = H * .44 - ch / 2;
-        for (var i = 0; i < 4; i++) {
-          var x = x0 + i * (cw + gap) + (i >= 2 ? U * .06 : 0);
-          var gr = cx.createLinearGradient(0, y0, 0, y0 + ch); gr.addColorStop(0, '#2a2a30'); gr.addColorStop(.5, '#1c1c21'); gr.addColorStop(.5, '#141418'); gr.addColorStop(1, '#202026');
-          cx.fillStyle = gr; cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y0, cw, ch, U * .02); else cx.rect(x, y0, cw, ch); cx.fill();
-          cx.font = '700 ' + Math.round(ch * .78) + 'px sans-serif'; cx.fillStyle = '#ececf0';
-          var changed = flipPrev && flipPrev[i] !== digits[i];
-          cx.save(); if (changed && fp < 1) { cx.translate(0, y0 + ch / 2); cx.scale(1, Math.abs(Math.cos(fp * Math.PI))); cx.translate(0, -(y0 + ch / 2)); }
-          cx.fillText(changed && fp < .5 ? flipPrev[i] : digits[i], x + cw / 2, y0 + ch / 2 + ch * .03); cx.restore();
-          cx.fillStyle = '#000'; cx.fillRect(x, y0 + ch / 2 - U * .003, cw, U * .006);
-        }
-        if (fp >= 1) flipPrev = digits;
-        cx.font = '600 ' + Math.round(U * .045) + 'px sans-serif'; cx.fillStyle = '#8a8a96'; cx.fillText(ap + '   ·   ' + date + (wx() ? '   ·   ' + wx() : ''), W / 2, H * .82);
-      } else if (st === 'LUXURY') {
-        var bg = cx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .7); bg.addColorStop(0, '#1a1c22'); bg.addColorStop(1, '#050507'); cx.fillStyle = bg; cx.fillRect(0, 0, W, H);
-        var R = U * .42, cxp = W / 2, cyp = H / 2;
-        var bez = cx.createLinearGradient(cxp - R, cyp - R, cxp + R, cyp + R); bez.addColorStop(0, '#f6e7b0'); bez.addColorStop(.5, '#8a6a2a'); bez.addColorStop(1, '#f2d98a');
-        cx.fillStyle = bez; cx.beginPath(); cx.arc(cxp, cyp, R * 1.06, 0, 6.283); cx.fill();
-        var dial = cx.createRadialGradient(cxp - R * .3, cyp - R * .3, 0, cxp, cyp, R); dial.addColorStop(0, '#1e2a44'); dial.addColorStop(1, '#070b16');
-        cx.fillStyle = dial; cx.beginPath(); cx.arc(cxp, cyp, R, 0, 6.283); cx.fill();
-        for (var k = 0; k < 60; k++) { var a = k / 60 * 6.283 - Math.PI / 2, big = k % 5 === 0;
-          cx.strokeStyle = big ? '#f2d98a' : 'rgba(255,255,255,.45)'; cx.lineWidth = big ? U * .012 : U * .003;
-          cx.beginPath(); cx.moveTo(cxp + Math.cos(a) * R * (big ? .78 : .88), cyp + Math.sin(a) * R * (big ? .78 : .88)); cx.lineTo(cxp + Math.cos(a) * R * .94, cyp + Math.sin(a) * R * .94); cx.stroke(); }
-        cx.font = '600 ' + Math.round(U * .035) + 'px serif'; cx.fillStyle = '#f2d98a'; cx.fillText('NEXUS', cxp, cyp - R * .38);
-        cx.font = '500 ' + Math.round(U * .022) + 'px serif'; cx.fillStyle = 'rgba(242,217,138,.7)'; cx.fillText('AUTOMATIC · ' + d.getDate(), cxp, cyp + R * .42);
-        function hand(ang, len, w, col) { cx.save(); cx.translate(cxp, cyp); cx.rotate(ang); cx.fillStyle = col; cx.beginPath(); cx.moveTo(-w / 2, R * .12); cx.lineTo(-w * .3, -len); cx.lineTo(0, -len - w); cx.lineTo(w * .3, -len); cx.lineTo(w / 2, R * .12); cx.closePath(); cx.fill(); cx.restore(); }
-        cx.shadowColor = 'rgba(0,0,0,.6)'; cx.shadowBlur = U * .02; cx.shadowOffsetY = U * .008;
-        hand(((h % 12) + m / 60) / 12 * 6.283, R * .5, U * .03, '#f2d98a');
-        hand((m + sec / 60) / 60 * 6.283, R * .74, U * .022, '#f2d98a');
-        hand(sec / 60 * 6.283, R * .84, U * .006, '#e64545');
-        cx.shadowBlur = 0; cx.shadowOffsetY = 0;
-        cx.fillStyle = '#f2d98a'; cx.beginPath(); cx.arc(cxp, cyp, U * .016, 0, 6.283); cx.fill();
-        cx.font = '600 ' + Math.round(U * .035) + 'px sans-serif'; cx.fillStyle = '#9a9aa8'; cx.textAlign = 'left'; cx.fillText(date, W * .04, H * .9); cx.textAlign = 'right'; cx.fillText(wx(), W * .96, H * .9); cx.textAlign = 'center';
-      } else if (st === 'HOLO RING') {
-        cx.fillStyle = 'rgba(0,4,10,.35)'; cx.fillRect(0, 0, W, H);
-        var R2 = U * .4, c2 = '#3dd6ff'; cx.lineCap = 'round';
-        [[sec / 60, R2, U * .012, .9], [(m + sec / 60) / 60, R2 * .84, U * .02, .8], [((h % 12) + m / 60) / 12, R2 * .66, U * .028, .7]].forEach(function (r2) {
-          cx.globalAlpha = .15; cx.strokeStyle = c2; cx.lineWidth = r2[2]; cx.beginPath(); cx.arc(W / 2, H / 2, r2[1], 0, 6.283); cx.stroke();
-          cx.globalAlpha = r2[3]; cx.shadowColor = c2; cx.shadowBlur = U * .03; cx.beginPath(); cx.arc(W / 2, H / 2, r2[1], -Math.PI / 2, -Math.PI / 2 + r2[0] * 6.283); cx.stroke(); cx.shadowBlur = 0; });
-        cx.globalAlpha = 1; cx.font = '200 ' + Math.round(U * .16) + 'px sans-serif'; cx.fillStyle = '#e8f8ff'; cx.fillText(hm, W / 2, H / 2 - U * .02);
-        cx.font = '600 ' + Math.round(U * .03) + 'px monospace'; cx.fillStyle = c2; cx.fillText(ap + ' · ' + date, W / 2, H / 2 + U * .1); cx.fillText(wx(), W / 2, H / 2 + U * .15);
-      } else {
-        cx.fillStyle = '#060608'; cx.fillRect(0, 0, W, H);
-        var lines = words(h, m), fs = Math.round(U * .12);
-        cx.font = '800 ' + fs + 'px sans-serif';
-        lines.forEach(function (l, i) { cx.fillStyle = i === 0 ? '#555a66' : '#fff'; cx.fillText(l, W / 2, H / 2 + (i - (lines.length - 1) / 2) * fs * 1.15 - U * .05); });
-        cx.font = '600 ' + Math.round(U * .035) + 'px monospace'; cx.fillStyle = '#7d8aa8'; cx.fillText(hm + ' ' + ap + '  ·  ' + date + (wx() ? '  ·  ' + wx() : ''), W / 2, H * .88);
+    function wx() { var w = N.weather ? N.weather() : null; return w && w.temp !== undefined && w.temp !== null && w.temp !== '' ? { temp: w.temp + '°', desc: String(w.desc || '') } : null; }
+    function words(h, m) {
+      var n = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'], r = Math.round(m / 5) * 5, hh = h % 12;
+      if (r === 60) { r = 0; hh = (hh + 1) % 12; }
+      var mins = { 0: '', 5: 'five past', 10: 'ten past', 15: 'quarter past', 20: 'twenty past', 25: 'twenty-five past', 30: 'half past', 35: 'twenty-five to', 40: 'twenty to', 45: 'quarter to', 50: 'ten to', 55: 'five to' }[r];
+      if (r > 30) hh = (hh + 1) % 12;
+      return { lead: r === 0 ? 'it\u2019s' : mins, hour: n[hh], tail: r === 0 ? 'o\u2019clock' : '' };
+    }
+    // the accent follows the day: amber at dawn, clear blue by day, rose at dusk, indigo at night
+    function accent(h) {
+      var K = [[0, 232], [5, 250], [7, 34], [10, 205], [16, 212], [19, 332], [21, 268], [24, 232]], i = 0;
+      while (i < K.length - 2 && h >= K[i + 1][0]) i++;
+      var a = K[i], b = K[i + 1], k = (h - a[0]) / (b[0] - a[0]), d = ((b[1] - a[1] + 540) % 360) - 180;
+      return (a[1] + d * k + 360) % 360;
+    }
+
+    // ---- the chronograph dial (vector) ----
+    function dialSvg() {
+      var s = '<svg class="nxc-dial" viewBox="0 0 400 400" aria-hidden="true"><defs>' +
+        '<linearGradient id="nxcBezel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6fa"/><stop offset=".28" stop-color="#8b93a3"/><stop offset=".5" stop-color="#e9edf3"/><stop offset=".74" stop-color="#5d6575"/><stop offset="1" stop-color="#c9cfda"/></linearGradient>' +
+        '<linearGradient id="nxcBezelIn" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#dfe4ec"/><stop offset=".5" stop-color="#4a5160"/><stop offset="1" stop-color="#aab1bf"/></linearGradient>' +
+        '<radialGradient id="nxcFace" cx=".36" cy=".3" r=".9"><stop offset="0" stop-color="#22304f"/><stop offset=".55" stop-color="#0d1426"/><stop offset="1" stop-color="#05070f"/></radialGradient>' +
+        '<linearGradient id="nxcIdx" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c3cad6"/><stop offset=".5" stop-color="#eef1f6"/><stop offset="1" stop-color="#8f97a6"/></linearGradient>' +
+        '<linearGradient id="nxcGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".13"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+        '</defs>' +
+        '<circle cx="200" cy="200" r="197" fill="url(#nxcBezel)"/><circle cx="200" cy="200" r="186" fill="url(#nxcBezelIn)"/><circle cx="200" cy="200" r="181" fill="#03050a"/>' +
+        '<circle cx="200" cy="200" r="179" fill="url(#nxcFace)"/>' +
+        '<circle cx="200" cy="200" r="120" fill="none" stroke="#fff" stroke-opacity=".045" stroke-width="1"/><circle cx="200" cy="200" r="64" fill="none" stroke="#fff" stroke-opacity=".04" stroke-width="1"/>';
+      for (var k = 0; k < 60; k++) {
+        var big = k % 5 === 0;
+        if (!big) s += '<line x1="200" y1="27" x2="200" y2="35" stroke="#dfe6f5" stroke-opacity=".5" stroke-width="1.1" transform="rotate(' + k * 6 + ' 200 200)"/>';
+        else if (k === 0) s += '<g transform="rotate(0 200 200)"><rect x="189.5" y="27" width="8" height="34" rx="1.5" fill="url(#nxcIdx)"/><rect x="202.5" y="27" width="8" height="34" rx="1.5" fill="url(#nxcIdx)"/></g>';
+        else if (k !== 15) s += '<rect x="196" y="27" width="8" height="' + (k % 15 === 0 ? 34 : 24) + '" rx="1.5" fill="url(#nxcIdx)" transform="rotate(' + k * 6 + ' 200 200)"/>';
+        if (big) s += '<circle cx="200" cy="20.5" r="1.9" class="nxc-lume" transform="rotate(' + k * 6 + ' 200 200)"/>';
       }
-    }, 20);
+      s += '<text x="200" y="128" class="nxc-brand">NEXUS</text><text x="200" y="145" class="nxc-sub">AUTOMATIC</text>' +
+        '<rect x="318" y="186" width="44" height="28" rx="3" fill="#f3f5f9"/><rect x="318" y="186" width="44" height="28" rx="3" fill="none" stroke="#8f97a6" stroke-width="1.4"/><text x="340" y="207" class="nxc-date" data-c="dnum"></text>' +
+        '<text x="200" y="282" class="nxc-day" data-c="dow3"></text>' +
+        // hands: each a pair of facets (a lit side and a shaded side) over a soft offset shadow
+        '<g data-c="hh"><polygon points="196,214 200,92 204,214 200,226" fill="#000" opacity=".4" transform="translate(3 5)"/><polygon points="200,226 193.5,200 200,92" fill="#f7f9fc"/><polygon points="200,226 206.5,200 200,92" fill="#aab2c0"/></g>' +
+        '<g data-c="mh"><polygon points="197,216 200,44 203,216 200,230" fill="#000" opacity=".4" transform="translate(3 6)"/><polygon points="200,230 195,200 200,44" fill="#f7f9fc"/><polygon points="200,230 205,200 200,44" fill="#aab2c0"/></g>' +
+        '<g data-c="sh"><line x1="200" y1="246" x2="200" y2="30" stroke="#000" stroke-opacity=".35" stroke-width="1.6" transform="translate(3 7)"/><line x1="200" y1="246" x2="200" y2="30" class="nxc-sec" stroke-width="1.6"/><rect x="197.2" y="218" width="5.6" height="28" rx="2.8" class="nxc-secfill"/><circle cx="200" cy="62" r="3.4" class="nxc-secfill"/></g>' +
+        '<circle cx="200" cy="200" r="7" fill="#e9edf3"/><circle cx="200" cy="200" r="3" class="nxc-secfill"/>' +
+        '<circle cx="200" cy="200" r="179" fill="url(#nxcGlass)"/></svg>';
+      return s;
+    }
+    function ringSvg() {
+      var R = [[176, 3], [158, 5], [136, 8]], s = '<svg class="nxc-rings" viewBox="0 0 400 400" aria-hidden="true">';
+      for (var k = 0; k < 60; k++) s += '<line x1="200" y1="6" x2="200" y2="' + (k % 5 === 0 ? 14 : 10) + '" stroke="#fff" stroke-opacity="' + (k % 5 === 0 ? .5 : .2) + '" stroke-width="1" transform="rotate(' + k * 6 + ' 200 200)"/>';
+      R.forEach(function (r, i) {
+        var c = (2 * Math.PI * r[0]).toFixed(2);
+        s += '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="' + r[1] + '"/>' +
+          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + '" stroke-width="' + r[1] + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="arc' + i + '" data-len="' + c + '"/>' +
+          '<circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 2.2) + '" class="nxc-head" data-c="head' + i + '"/>';
+      });
+      return s + '</svg>';
+    }
+
+    var root = document.createElement('div'); root.className = 'nx-clock'; root.setAttribute('role', 'img');
+    root.innerHTML =
+      '<div class="nxc-bg"><i></i><i></i><i></i></div><div class="nxc-vig"></div>' +
+      '<div class="nxc-stage">' +
+      '<section class="nxc-face nxc-horizon"><div class="nxc-time"><span data-c="hm"></span><sup data-c="ap"></sup></div>' +
+      '<div class="nxc-line"><i data-c="fill"></i><b data-c="dot"></b></div>' +
+      '<div class="nxc-meta"><span data-c="date"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx"></span></div></section>' +
+      '<section class="nxc-face nxc-chrono"><div class="nxc-col nxc-left"><div class="nxc-big" data-c="dow"></div><div class="nxc-small" data-c="date2"></div></div>' + dialSvg() +
+      '<div class="nxc-col nxc-right"><div class="nxc-big" data-c="temp"></div><div class="nxc-small" data-c="desc"></div></div></section>' +
+      '<section class="nxc-face nxc-orbit"><div class="nxc-ringbox">' + ringSvg() + '<div class="nxc-core"><div class="nxc-time"><span data-c="hm2"></span></div><div class="nxc-ap" data-c="ap2"></div></div></div>' +
+      '<div class="nxc-meta"><span data-c="date3"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx3"></span></div></section>' +
+      '<section class="nxc-face nxc-editorial"><div class="nxc-lead" data-c="lead"></div><div class="nxc-hour" data-c="hour"></div><div class="nxc-tail" data-c="tail"></div>' +
+      '<div class="nxc-meta"><span data-c="hm4"></span><span class="nxc-sep"></span><span data-c="date4"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx4"></span></div></section>' +
+      '</div><div class="nxc-hint" data-c="hint"></div>';
+    layer.appendChild(root); xpDom.push(root);
+    var el = {}; Array.prototype.forEach.call(root.querySelectorAll('[data-c]'), function (n) { el[n.getAttribute('data-c')] = n; });
+    var shown = {};
+    function put(k, v) { if (shown[k] !== v && el[k]) { shown[k] = v; el[k].textContent = v; } }
+    var hintTimer = 0;
+    function hint() {
+      put('hint', N.saver && N.saver() ? 'Tap to go back' : STY[si].charAt(0) + STY[si].slice(1).toLowerCase() + '  ·  tap for another face');
+      root.classList.add('nxc-hinting'); clearTimeout(hintTimer); hintTimer = later(function () { root.classList.remove('nxc-hinting'); }, 3200);
+    }
+    function face() { root.setAttribute('data-face', STY[si].toLowerCase()); hint(); }
+    layer.onclick = function (e) {
+      if (e.target.closest && e.target.closest('#xpClose,#xpNext')) return;
+      if (N.saver && N.saver()) { N.saverOff(); XP.close(); return; }
+      si = (si + 1) % STY.length; save(); face();
+    };
+    text('xpTop', ''); text('xpBottom', '');
+    face();
+
+    var lastSec = -1, lastMin = -1;
+    function rot(n, deg) { if (n) n.setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' 200 200)'); }
+    function arc(i, frac) {
+      var a = el['arc' + i], h = el['head' + i]; if (!a) return;
+      a.setAttribute('stroke-dashoffset', (a.getAttribute('data-len') * (1 - Math.max(.0001, frac))).toFixed(2));
+      if (h) h.setAttribute('transform', 'rotate(' + (frac * 360).toFixed(2) + ' 200 200)');
+    }
+    loop(function () {
+      var t = nowParts(), st = STY[si], whole = Math.floor(t.s);
+      // sweeping parts move every frame (they are cheap: one transform each)
+      if (st === 'CHRONOGRAPH') { rot(el.sh, t.s * 6); rot(el.mh, (t.m + t.s / 60) * 6); rot(el.hh, ((t.h % 12) + t.m / 60 + t.s / 3600) * 30); }
+      else if (st === 'ORBIT') { arc(0, t.s / 60); arc(1, (t.m + t.s / 60) / 60); arc(2, ((t.h % 12) + t.m / 60) / 12); }
+      else if (st === 'HORIZON') { var f = t.s / 60; if (el.fill) el.fill.style.transform = 'scaleX(' + f.toFixed(4) + ')'; if (el.dot) el.dot.style.left = (f * 100).toFixed(2) + '%'; }
+      if (whole === lastSec) return; lastSec = whole;
+      // everything written is refreshed once a second, and only when it has changed
+      var h12 = t.h % 12 || 12, hm = h12 + ':' + (t.m < 10 ? '0' : '') + t.m, ap = t.h < 12 ? 'AM' : 'PM';
+      var date = DAYS[t.dow] + ', ' + MON[t.mon] + ' ' + t.day, w = wx(), wline = w ? w.temp + (w.desc ? '  ' + w.desc : '') : '';
+      put('hm', hm); put('ap', ap); put('hm2', hm); put('ap2', ap); put('hm4', hm + ' ' + ap);
+      put('date', date); put('date3', date); put('date4', date); put('wx', wline); put('wx3', wline); put('wx4', wline);
+      put('dow', DAYS[t.dow]); put('date2', MON[t.mon] + ' ' + t.day); put('temp', w ? w.temp : ''); put('desc', w ? w.desc : '');
+      put('dnum', String(t.day)); put('dow3', DAYS[t.dow].slice(0, 3).toUpperCase());
+      var wd = words(t.h, t.m); put('lead', wd.lead); put('hour', wd.hour); put('tail', wd.tail);
+      root.classList.toggle('nxc-nowx', !w);
+      if (t.m !== lastMin) {
+        lastMin = t.m;
+        root.style.setProperty('--nxc-h', accent(t.h + t.m / 60).toFixed(1));
+        // screensaver care: a slow wander of a few pixels, a new spot each minute
+        var k = t.h * 60 + t.m;
+        root.style.setProperty('--nxc-dx', (Math.sin(k * .7) * 10).toFixed(1) + 'px'); root.style.setProperty('--nxc-dy', (Math.cos(k * .53) * 7).toFixed(1) + 'px');
+      }
+    }, 30, 30);
   }
 
   // ---------------- LIVE LYRICS: the words of the song that's playing, in time with the music ----------------

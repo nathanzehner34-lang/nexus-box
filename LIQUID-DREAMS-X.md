@@ -1,8 +1,12 @@
 # Liquid Dreams X
 
-A separate music visualizer for Nexus. The original Liquid Dreams is unchanged and still
-opens from its own tile; Liquid Dreams X has its own tile, its own file (`app/src/main/assets/liquidx.js`)
-and its own canvas, and is only loaded the first time it is opened.
+The Liquid Dreams music visualizer for Nexus. It has its own tile, its own file
+(`app/src/main/assets/liquidx.js`) and its own canvas, and is only loaded the first time it is opened.
+
+The original Liquid Dreams has been removed. Five of its scenes (Ether, Liquid Chrome, Cosmic Melt,
+Chromatic Flow, Prismatic Depths) were rebuilt here as worlds; its other three (Deep Flow, Iridescence,
+Organic) were deleted. The old name still works: a saved home layout or a voice command that says
+"Liquid Dreams" opens Liquid Dreams X.
 
 Everything is generated live on the box's graphics chip. No video files, no network, no paid services.
 
@@ -17,11 +21,16 @@ Everything is generated live on the box's graphics chip. No video files, no netw
 | Nebula Drift | Layered deep-space clouds, dust lanes and a moving star field |
 | Hypnos | Folding kaleidoscopic geometry with an endless zoom, stepping with the beat |
 | Murmuration | Thousands of light particles morphing between sphere, ring, galaxy, wave and ribbon |
+| Ether | Silk in soft light: broad ribbons of cloth that fold, twist and turn over, a beam of light, dust |
+| Liquid Chrome | A molten mirror in a studio: domes of chrome rise and merge under rows of strip lights |
+| Cosmic Melt | Nebulae melting like liquid light round a bright core, with dust lanes and spiked stars |
+| Chromatic Flow | Rivers of liquid colour: folded, marbled bands lit like a wet surface |
+| Prismatic Depths | Endless layers of folded, prismatic colour coming toward you |
 
 Changing world never cuts: the old world stays in the picture's memory and melts away while the new one
 grows through it. Only one world is drawn at a time, so a change costs no more than a normal frame.
 
-## Controls (everything the original Liquid Dreams has)
+## Controls
 
 - Dock: Exit, World (next), Color Shift, Controls. It dims after five seconds and wakes on touch.
 - Panel: pick a world, pick a colour (or Auto), Visual Play All and Colour Play All with their intervals,
@@ -31,9 +40,9 @@ grows through it. Only one world is drawn at a time, so a change costs no more t
 - Touch: tap for a colour wave from the finger, press and hold (then drag) for Gravity Point, two fingers
   to shift hue.
 - The playing song is shown above the dock, and the Nexus music bar floats over it as usual.
-- Settings live under their own keys (`ldx.settings`, `ldx.presets`, `ldx.playAll`). On first use the
-  sliders, Low motion and touch switch start from what was tuned in the original, whose own settings and
-  saved looks are only read, never changed.
+- Settings live under their own keys (`ldx.settings`, `ldx.presets`, `ldx.playAll`). On a box that had the
+  original Liquid Dreams and has never opened X, the sliders, Low motion, the touch switch and the scene
+  (if it is one of the five that moved) start from what was tuned there.
 
 ## Music
 
@@ -67,7 +76,7 @@ There is no benchmark to run. **Stats** (optional) shows the live readings.
 
 - Verified in software WebGL (headless Chrome): every shader compiles, every world draws a rich picture,
   answers the music, differs from the others; transitions never go black or white; the automatic start,
-  the governor, remembering and heat response; clean open / close; the original Liquid Dreams still opens.
+  the governor, remembering and heat response; clean open / close; the old Liquid Dreams name opens X.
   See `tools/voice-test/liquid-dreams-x.test.js`.
 - **Not measured: speed on the real box.** The box's GPU model, driver and screen resolution are not
   recorded in this repository and the box was not reachable from the build environment. The engine finds
@@ -83,6 +92,7 @@ number and publishes it, so the truck installs it over the top from Settings and
 
 - `app/src/main/assets/liquidx.js`: the engine (renderer, worlds, director, governor, UI).
 - `app/src/main/assets/experiences.js`: registers `liquidx` and loads the engine on first use.
+- `tools/voice-test/ldx-preview.js`: saves still pictures of any worlds for review.
 - `app/src/main/assets/app.js`, `index.html`: the home tile.
 - `app/src/main/java/com/nexus/box/MainActivity.java`: adds the `thermalStatus()` reading.
 - `tools/voice-test/liquid-dreams-x.test.js`, `ldx-harness.js`: checks and synthetic songs.

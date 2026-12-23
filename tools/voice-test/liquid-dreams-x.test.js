@@ -1,6 +1,6 @@
 // LIQUID DREAMS X (experimental): real shaders in a real (software) WebGL context.
 // Checks the pictures, the music response, the director, the transitions, the quality governor and
-// that the original Liquid Dreams still opens untouched. Software GL proves behaviour, never box speed.
+// that the original Liquid Dreams is gone and its old name opens X. Software GL proves behaviour, never box speed.
 // Set LDX_SHOTS=<folder> to keep screenshots of every world.
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const H = require('./ldx-harness.js');
@@ -10,10 +10,10 @@ const read = f => fs.readFileSync(path.join(H.assets, f), 'utf8');
 
 // ---- source wiring (no browser) ----
 const xp = read('experiences.js'), app = read('app.js'), html = read('index.html'), ldx = read('liquidx.js');
-assert(xp.includes('liquiddreams: liquidDreams') && xp.includes('liquidx: liquidX'), 'both Liquid Dreams and Liquid Dreams X are registered');
-assert(/function liquidDreams\(\) \{/.test(xp) && xp.includes('var LIQUID_DREAMS_SHADER = `'), 'the original Liquid Dreams engine is still in place');
-assert(html.includes('data-act="liquiddreams"') && html.includes('data-act="liquidx"'), 'both home tiles exist');
-assert(app.includes("case 'liquidx': openExperience(name)") && app.includes("case 'holo': case 'liquiddreams': openExperience(name); break;"), 'the new tile opens it and the original route is unchanged');
+assert(!xp.includes('liquiddreams: liquidDreams') && xp.includes('liquidx: liquidX'), 'Liquid Dreams X is registered and the original is not');
+assert(!/function liquidDreams\(\) \{/.test(xp) && !xp.includes('LIQUID_DREAMS_SHADER') && !xp.includes('LD_ENVIRONMENTS'), 'the original Liquid Dreams engine is removed');
+assert(!html.includes('data-act="liquiddreams"') && (html.match(/data-act="liquidx"/g) || []).length === 1, 'one Liquid Dreams tile: X');
+assert(app.includes("case 'liquiddreams': case 'liquidx': openExperience('liquidx'); break;") && xp.includes("if (name === 'liquiddreams') name = 'liquidx';"), 'the tile opens X, and so does the old Liquid Dreams name');
 assert(app.includes("pref('homeVer') === '7'") && app.includes("t8.indexOf('liquidx') < 0"), 'a customised home screen gains the Liquid Dreams X tile once, and it can be moved or hidden like any other');
 assert(!/https?:\/\//.test(ldx.replace(/\/\/[^\n]*/g, '')) && !/fetch\(|XMLHttpRequest|<video|\.mp4|\.webm/.test(ldx), 'no network, no video: everything is generated locally');
 assert(!/preserveDrawingBuffer: true/.test(ldx), 'no per-frame full-screen copy on tile-based GPUs');
@@ -127,18 +127,18 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert(/"worlds"/.test(C.saved), 'what this GPU could hold is remembered per world');
   console.log('governor ok:', C.log.map(l => l.label + ' -> ' + l.mode + ' L' + l.level + ' ' + l.scene.join('x')).join(' | '));
 
-  // ---- D. inside the real experience engine: X opens and closes, the original still opens ----
+  // ---- D. inside the real experience engine: X opens and closes, and the old Liquid Dreams name opens X ----
   const D = await H.run('shell', H.page({ bridge }).replace('<head>', '<head><base href="' + H.fileUrl(H.assets) + '/">').replace('<script src="' + H.fileUrl(path.join(H.assets, 'liquidx.js')) + '"></script>', '<script>window.NX.A=' + bridge + ';window.NX.stopTalking=function(){};window.NX.resumeAfterTalk=function(){};</script><script src="' + H.fileUrl(path.join(H.assets, 'experiences.js')) + '"></script>'), `
     var out={}; out.opened=XP.open('liquidx');
     for(var i=0;i<60&&!(window.LDX&&LDX.running());i++) await sleep(100);
     out.running=!!(window.LDX&&LDX.running()); await sleep(1200); out.frames=LDX.debug().frames; out.current=XP.current;
     XP.close(true); out.afterClose={running:LDX.running(),hidden:document.getElementById('xp').classList.contains('hidden')};
-    try{ out.original=XP.open('liquiddreams'); await sleep(1500); out.originalDebug=XP.liquidDebug?XP.liquidDebug():null; XP.close(true);}catch(e){out.originalErr=String(e);}
+    try{ out.original=XP.open('liquiddreams'); await sleep(1500); out.originalIs=XP.current; out.originalDebug=window.LDX&&LDX.running()?{frames:LDX.debug().frames}:null; XP.close(true); out.originalClosed=!LDX.running(); }catch(e){out.originalErr=String(e);}
     out.errs=window.__errs; return out;`, { size: '640,360', timeout: 120000 });
   assert(D.opened && D.running && D.frames > 0 && D.current === 'liquidx', 'Liquid Dreams X opens through the experience engine: ' + JSON.stringify(D));
   assert(!D.afterClose.running && D.afterClose.hidden, 'closing the experience stops it');
-  assert(D.original === true && !D.originalErr, 'the original Liquid Dreams still opens: ' + JSON.stringify([D.originalErr, D.errs]));
-  console.log('shell ok: X frames', D.frames, '| original frames', D.originalDebug && D.originalDebug.frames);
+  assert(D.original === true && !D.originalErr && D.originalIs === 'liquidx' && D.originalDebug && D.originalClosed, 'the old Liquid Dreams name opens Liquid Dreams X: ' + JSON.stringify([D.originalErr, D.originalIs, D.errs]));
+  console.log('shell ok: X frames', D.frames, '| opened by its old name, frames', D.originalDebug && D.originalDebug.frames);
   // ---- E. developer diagnostic (no button, never needed in normal use): every world at three fixed levels ----
   const E = await H.run('speedtest', H.page({ bridge }), start + `
     var out=await new Promise(function(res){ LDX.benchmark(function(r){res(r);}, .7); });
@@ -233,7 +233,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert.deepStrictEqual(Gt.errs, [], 'no script errors');
   assert(Gt.imported.speed === 1.4 && Gt.imported.bass === 1.5 && Gt.imported.brightness === .9 && Gt.imported.movement === .7, 'slider settings tuned in the original carry into X: ' + JSON.stringify(Gt.imported));
   assert(Gt.dock.every(Boolean), 'dock: Exit, World, Color Shift, Controls');
-  assert(Gt.panelParts.worlds === 7 && Gt.panelParts.colours === 11 && Gt.panelParts.sliders === 8 && Gt.panelParts.play === 2 && Gt.panelParts.quick.every(Boolean), 'panel: worlds, colours, eight sliders, Play All, quick actions, touch switch, saved looks: ' + JSON.stringify(Gt.panelParts));
+  assert(Gt.panelParts.worlds === 12 && Gt.panelParts.colours === 11 && Gt.panelParts.sliders === 8 && Gt.panelParts.play === 2 && Gt.panelParts.quick.every(Boolean), 'panel: worlds, colours, eight sliders, Play All, quick actions, touch switch, saved looks: ' + JSON.stringify(Gt.panelParts));
   assert(Gt.panelOpen && Gt.panelClosed, 'the controls panel opens and closes');
   assert(Gt.next[0] !== Gt.next[1] && Gt.shift[0] !== Gt.shift[1] && Gt.shift[2] === Gt.shift[1], 'Next world and Color Shift work');
   assert(Gt.pickWorld === 'hypnos' && Gt.pickColour === 'magma', 'worlds and colours can be chosen directly');

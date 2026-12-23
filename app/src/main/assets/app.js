@@ -208,8 +208,9 @@
     return playIntro().then(function () {
       booting = false;
       setTimeout(preloadExperiences, 5000);
-      // carry on with the music from where it was left, without opening Spotify (Settings can turn this off)
-      if (pref('musicOnStart') !== '0' && A && A.musicResume) setTimeout(function () { try { A.musicResume(); } catch (e) {} }, 600);
+      // carry on with the music from where it was left, without opening Spotify and with nothing to tap
+      // (Settings can turn this off). The box keeps trying until Spotify has loaded and is really playing.
+      if (pref('musicOnStart') !== '0' && A && (A.musicOnStart || A.musicResume)) setTimeout(function () { try { if (A.musicOnStart) A.musicOnStart(); else A.musicResume(); } catch (e) {} }, 600);
     });
   }
 
@@ -310,7 +311,6 @@
   // ---- Nexus's fixed spoken lines. {g} = Good morning / Good afternoon / Good evening ----
   var NEXUS_LINES = {
     greet: '{g}, Nathan. Nexus online. How can I help?',
-    holo: 'Hologram projection online. I am Nexus. Tap me, and talk to me.',
     partyIn: ['Party mode activated! Let\'s get this party started!', 'Party mode! Turn it up and let\'s go!', 'Party mode engaged! This truck just became a club!'],
     partyOut: ['Party\'s over. Back to business.', 'Party mode off. That was a good one.'],
     hype: ['Make some noise!', 'Let\'s go!', 'Turn it up!', 'This truck is officially a club!', 'I can feel the bass in my circuits!', 'Hands up in the truck!'],
@@ -336,7 +336,7 @@
       list.push([t, 0, 0]);
     });
     var bye = voiceLine('bye'); setPref('bye', bye + '\u00010\u00010'); list.push([bye, 0, 0]);
-    ['holo', 'partyIn', 'partyOut', 'hype', 'shout'].forEach(function (k) {
+    ['partyIn', 'partyOut', 'hype', 'shout'].forEach(function (k) {
       var v = NEXUS_LINES[k];
       (Array.isArray(v) ? v : [v]).forEach(function (t) { if (t) list.push([t, 0, 0]); });
     });
@@ -717,8 +717,7 @@
       case 'youtube': case 'stremio': case 'music': case 'maps': case 'messages': launchNamed(name); break;
       case 'party': toggleParty(); break;
       case 'cinema': if (window.NexusCinema) NexusCinema.open(); break;
-      case 'holo': case 'liquiddreams': openExperience(name); break;
-      case 'liquidx': openExperience(name); break;   // Liquid Dreams X (experimental)
+      case 'liquiddreams': case 'liquidx': openExperience('liquidx'); break;   // the old Liquid Dreams name opens Liquid Dreams X
       case 'env': openEnvironments(); break;
       case 'phones': openPhones(); break;
       case 'clock': openExperience('clockface'); break;
@@ -867,7 +866,7 @@
     CATALOG.push([el.getAttribute('data-act'), el.querySelector('.ic').innerHTML, el.querySelector('.lb').textContent]);
   });
   var DEFAULT_TILES = CATALOG.map(function (c) { return c[0]; });
-  if (['2', '3', '4', '5', '6', '7', '8'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '6'); }
+  if (['2', '3', '4', '5', '6', '7', '8', '9'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '9'); }
   if (pref('homeVer') === '2') {
     var oldT = (pref('homeTiles') || '').split(',').filter(Boolean);
     if (oldT.length) {
@@ -908,6 +907,16 @@
     var t8 = (pref('homeTiles') || '').split(',').filter(Boolean);
     if (t8.length && t8.indexOf('liquidx') < 0) { var li = t8.indexOf('liquiddreams'); t8.splice(li >= 0 ? li + 1 : Math.max(0, t8.indexOf('settings')), 0, 'liquidx'); setPref('homeTiles', t8.join(',')); }
     setPref('homeVer', '8');
+  }
+  if (pref('homeVer') === '8') {
+    // The original Liquid Dreams and the Hologram are gone: Liquid Dreams X takes the old Liquid Dreams spot in a custom layout.
+    var t9 = (pref('homeTiles') || '').split(',').filter(Boolean);
+    if (t9.length) {
+      if (t9.indexOf('liquidx') < 0) t9 = t9.map(function (k) { return k === 'liquiddreams' ? 'liquidx' : k; });
+      t9 = t9.filter(function (k) { return k !== 'liquiddreams' && k !== 'holo'; });
+      setPref('homeTiles', t9.join(','));
+    }
+    setPref('homeVer', '9');
   }
   var VIS_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c2.5-3 5.5-3 8.5 0s6 3 8.5 0"/></svg>';
   function fullCatalog() {
@@ -1500,7 +1509,7 @@
       '<div class="hint">Opens Android settings. Turn Nexus ON in the list, then come back. If your box says it\'s unavailable, do this instead: open Spotify → Settings (gear) → scroll to "Device broadcast status" → turn it ON. Nexus will then see your songs.</div></div>' +
       '<div class="field"><label>SPOTIFY</label>' +
       switchHtml('data-toggle="exitBubble"', 'Show a "‹ NEXUS" button over Spotify', pref('exitBubble') !== '0') +
-      switchHtml('data-toggle="musicOnStart"', 'Start my music when Nexus starts (carries on from the last song)', pref('musicOnStart') !== '0') +
+      switchHtml('data-toggle="musicOnStart"', 'Start Spotify by itself when Nexus starts (carries on from the last song, nothing to tap)', pref('musicOnStart') !== '0') +
       switchHtml('data-toggle="musicBar"', 'Show music buttons over Liquid Dreams, Night Drive and Visuals', pref('musicBar') !== '0') +
       (A && A.exitBubbleAllowed && !A.exitBubbleAllowed() ? '<span class="btn go" id="sExitAllow">ALLOW THE EXIT BUTTON</span><div class="hint">Opens Android settings. Turn on "Allow display over other apps" for Nexus, then come back.</div>' : '') +
       '<div class="hint">While Spotify is open, tap the floating button to come straight back to Nexus. Drag it to move it.</div></div>' +

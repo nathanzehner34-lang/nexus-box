@@ -12,12 +12,12 @@ session(async ({ ev, sleep, shot }) => {
   const S = () => ev('NexusMusicBar.state()');
   const bar = sel => ev(`(()=>{const e=document.querySelector('#nxMusic ${sel}');return e&&e.textContent})()`);
 
-  for (const exp of ['liquiddreams', 'nightdrive', 'clip_coins']) {
+  for (const exp of ['liquidx', 'nightdrive', 'clip_coins']) {
     await ev('Nexus.openExperience(' + JSON.stringify(exp) + ')'); await sleep(1200);
     let s = await S();
     assert(s.open && s.shown, exp + ': music bar shows when the experience opens');
     assert.strictEqual(await bar('.nxm-t b'), 'Midnight Drive', exp + ': shows the song');
-    if (exp === 'liquiddreams') await shot('/tmp/musicbar-' + exp + '.png');
+    if (exp === 'liquidx') await shot('/tmp/musicbar-' + exp + '.png');
     await sleep(4600);
     assert(!(await S()).shown, exp + ': fades away after a few seconds');
     // a touch on the picture brings it back, and the experience still receives that touch
@@ -48,7 +48,7 @@ session(async ({ ev, sleep, shot }) => {
 
   // Settings switches
   await ev(`localStorage.setItem('p_musicBar','0')`);
-  await ev('Nexus.openExperience("liquiddreams")'); await sleep(900);
+  await ev('Nexus.openExperience("liquidx")'); await sleep(900);
   assert(!(await S()).shown, 'Settings can turn the bar off');
   await ev('Nexus.home()'); await ev(`localStorage.removeItem('p_musicBar')`);
   await sleep(300);

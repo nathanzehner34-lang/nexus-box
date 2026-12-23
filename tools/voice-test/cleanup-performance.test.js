@@ -25,8 +25,8 @@ assert(/function stopPlaythrough\(\)/.test(app), 'the shared Visuals playthrough
 
 // ---------- Other apps and features are untouched by the cleanup ----------
 assert(html.includes('data-act="youtube"') && html.includes('data-act="music"') && html.includes('data-act="party"') &&
-  html.includes('data-act="liquiddreams"') && html.includes('data-act="visuals"') && html.includes('data-act="env"'), 'unrelated home tiles remain');
-assert(app.includes("case 'party': toggleParty();") && app.includes("case 'liquiddreams': openExperience(name);") &&
+  html.includes('data-act="liquidx"') && html.includes('data-act="visuals"') && html.includes('data-act="env"'), 'unrelated home tiles remain');
+assert(app.includes("case 'party': toggleParty();") && app.includes("case 'liquiddreams': case 'liquidx': openExperience('liquidx'); break;") &&
   app.includes("case 'visuals': openVisuals();"), 'unrelated dispatcher routes remain');
 
 // ---------- First-tap reliability: the ghost-click blocker is scoped to the gesture we actually handled ----------

@@ -66,7 +66,6 @@ jobs:
           node --check app/src/main/assets/app.js
           node --check app/src/main/assets/party.js
           node --check app/src/main/assets/experiences.js
-          node tools/voice-test/liquid-dreams-development.test.js
 
       - name: Select next version above all published Nexus builds
         run: |

@@ -1,6 +1,6 @@
 // SOAK: switching repeatedly between Nexus experiences must not leak.
 // Runs the whole app in headless Chrome with music playing through both meter feeds and cycles
-// Liquid Dreams (style + palette changes), two Visuals film scenes, Night Drive, Hologram, Clock and
+// Liquid Dreams (style + palette changes), two Visuals film scenes, Night Drive, Clock and
 // Party Mode, 20 times. Afterwards: JS heap, DOM size, <video> and <canvas> counts and the audio
 // meter state must be back near where they started; every mode must still open and render.
 const path = require('path'), fs = require('fs'), assert = require('assert');
@@ -17,22 +17,21 @@ const ROUNDS = +(process.env.SOAK_ROUNDS || 20);
     const gcWait=async()=>{await wait(400); if(window.gc)window.gc(); await wait(200);};
     const open=async(k,ms)=>{Nexus.openExperience(k); await wait(ms);};
     // warm everything up once
-    await open('liquiddreams',1500); XP.close(); await open('clip_coins',1500); XP.close(); await open('nightdrive',1500); XP.close();
+    await open('liquidx',1500); XP.close(); await open('clip_coins',1500); XP.close(); await open('nightdrive',1500); XP.close();
     await gcWait(); R.base=snap(); R.rounds=[];
     for(let r=0;r<${ROUNDS};r++){
-      await open('liquiddreams',900);
+      await open('liquidx',900);
       const ui=document.querySelector('.ld-ui'); if(ui){ui.querySelector('[data-action="next"]').click(); ui.querySelector('[data-action="shift"]').click();}
-      await wait(500); const ld=XP.liquidDebug(); XP.close();
+      await wait(500); const ld={frames:window.LDX&&LDX.running()?LDX.debug().frames:0}; XP.close();
       await open('clip_mix',900); const v1=NXV.debug(); XP.switchTo('clip_inferno'); await wait(700); const v2=NXV.debug(); XP.close();
       await open('nightdrive',900); XP.close();
-      await open('holo',600); XP.close();
       await open('clockface',600); XP.close();
       document.querySelector('[data-act=party]').click(); await wait(900); if(window.Nexus&&Nexus.home)Nexus.home(); await wait(300);
       if(r%5===4){ await gcWait(); const s=snap(); s.ldFrames=ld.frames; s.clipPlaying=v2.theme&&v2.theme.playing; R.rounds.push(s); }
     }
     clearInterval(music); await gcWait(); R.end=snap(); R.meterOnAtEnd=__meters.length?__meters[__meters.length-1]:null;
     // every mode still opens and draws after all that
-    await open('liquiddreams',1500); R.ldAfter=XP.liquidDebug().frames; XP.close();
+    await open('liquidx',1500); R.ldAfter=window.LDX&&LDX.running()?LDX.debug().frames:0; XP.close();
     await open('clip_run',1500); R.clipAfter=NXV.debug().theme; XP.close();
   `, { limit: 900000, w: 960, h: 540 });
   assert.deepStrictEqual(R.errors, [], 'no errors: ' + R.errors.join('; '));
