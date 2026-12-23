@@ -12,7 +12,8 @@ assert(clock.length > 2000, 'the clock is in experiences.js');
 assert(!/cx\.fillText|cx\.font/.test(clock), 'the clock is no longer painted on the low-resolution canvas');
 assert(clock.includes("N.pref('utcoff')"), 'it shows the corrected local time, not the box\'s own clock');
 for (const c of ['.nx-clock', '.nxc-horizon', '.nxc-chrono', '.nxc-orbit', '.nxc-editorial', '.nxc-dial', '--nxc-h']) assert(css.includes(c), c + ' is styled');
-assert(!/filter:\s*blur/.test(css.slice(css.indexOf('CLOCK — four faces'))), 'no live blur behind the clock (2 GB boxes)');
+assert(!/filter:/.test(css.slice(css.indexOf('CLOCK — four faces'))), 'no filters anywhere in the clock: nothing has to be re-blurred while it runs (2 GB boxes)');
+assert(clock.includes("n.style.transform = 'rotate('") && !/el\.(sh|mh|hh)\.setAttribute/.test(clock), 'the hands are turned as layers, so the dial is painted once');
 assert(xp.includes("name === 'nightdrive' || name === 'liquidx' || name === 'clockface'"), 'no particle overlay is drawn over the clock');
 
 // ---------- removed: the original Liquid Dreams and the Hologram ----------
@@ -50,11 +51,11 @@ const scenario = `
  for(let i=0;i<5;i++){
   const f=root.getAttribute('data-face');
   R.faces.push({face:f,horizon:vis('.nxc-horizon'),chrono:vis('.nxc-chrono'),orbit:vis('.nxc-orbit'),editorial:vis('.nxc-editorial'),hm:q('[data-c=hm]').textContent,ap:q('[data-c=ap]').textContent,date:q('[data-c=date]').textContent,
-   hour:q('[data-c=hour]').textContent,hands:[q('[data-c=hh]').getAttribute('transform'),q('[data-c=mh]').getAttribute('transform'),q('[data-c=sh]').getAttribute('transform')],arc:q('[data-c=arc0]').getAttribute('stroke-dashoffset'),fill:q('[data-c=fill]').style.transform,
-   box:(()=>{const b=q('.nxc-'+(f==='chronograph'?'dial':f==='orbit'?'ringbox':f==='horizon'?'horizon .nxc-time':'hour')).getBoundingClientRect();return [Math.round(b.left),Math.round(b.top),Math.round(b.right),Math.round(b.bottom)];})(),pref:localStorage.getItem('p_clockStyle')});
+   hour:q('[data-c=hour]').textContent,hands:[q('[data-c=hh]').style.transform,q('[data-c=mh]').style.transform,q('[data-c=sh]').style.transform],dialMarkup:q('.nxc-dial').innerHTML.length,arc:q('[data-c=arc0]').getAttribute('stroke-dashoffset'),fill:q('[data-c=fill]').style.transform,
+   box:(()=>{const b=q('.nxc-'+(f==='chronograph'?'dialbox':f==='orbit'?'ringbox':f==='horizon'?'horizon .nxc-time':'hour')).getBoundingClientRect();return [Math.round(b.left),Math.round(b.top),Math.round(b.right),Math.round(b.bottom)];})(),pref:localStorage.getItem('p_clockStyle')});
   document.getElementById('xp').click(); await wait(1700);
  }
- const s1=q('[data-c=sh]').getAttribute('transform'); await wait(1300); R.sweeps=[s1,q('[data-c=sh]').getAttribute('transform')];
+ const s1=q('[data-c=sh]').style.transform; await wait(1300); R.sweeps=[s1,q('[data-c=sh]').style.transform];
  R.win=[innerWidth,innerHeight];
  document.getElementById('xpClose').click(); await wait(300);
  R.closed={active:XP.active,left:document.querySelectorAll('.nx-clock').length};
@@ -78,6 +79,7 @@ const scenario = `
     assert(f.box[0] >= 0 && f.box[1] >= 0 && f.box[2] <= R.win[0] && f.box[3] <= R.win[1] && f.box[2] - f.box[0] > 200, f.face + ': its main element fits on the screen: ' + JSON.stringify(f.box));
   });
   assert(R.faces[1].hands.every(t => /^rotate\(/.test(t || '')) && R.sweeps[0] !== R.sweeps[1], 'the watch hands are set and the seconds hand sweeps');
+  assert(R.faces[1].dialMarkup === R.faces[3].dialMarkup, 'the dial itself is never touched while the hands move');
   assert(+R.faces[2].arc > 0 && /scaleX/.test(R.faces[0].fill), 'the rings and the minute line are driven');
   assert(R.faces[1].pref === 'CHRONOGRAPH' && R.faces[3].pref === 'EDITORIAL', 'the chosen face is remembered');
   assert(R.closed.active === false && R.closed.left === 0, 'closing removes the clock');

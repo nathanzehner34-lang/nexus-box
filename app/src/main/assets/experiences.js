@@ -2238,6 +2238,9 @@ void main(){
         var base = all && isFinite(all.base) ? all.base - G.cost : Math.round(ndGpuPower(G.gpu) * 1.5 - 5) - G.cost;
         if (base >= 2) { G.div = 1; G.level = base; } else if (base >= -1) { G.div = 2; G.level = base + 3; } else { G.div = 3; G.level = base + 6; }
         G.source = all && isFinite(all.base) ? 'learned from other worlds' : 'first guess from the chip';
+        // A box with little memory, before anything has been measured: start no heavier than Night Drive used
+        // to run there (about 40% of the screen, every third refresh) and let the measuring earn anything more.
+        if (G.source === 'first guess from the chip' && reportedMemoryGb < 4 && (G.div < 3 || G.level > 2 - Math.min(1, G.cost))) { G.div = 3; G.level = 2 - Math.min(1, G.cost); }
       }
       G.probing = false; G.good = 0; G.ceil = 99; G.ceilUntil = 0; clampLevel(); reset();
     };
@@ -3052,7 +3055,6 @@ void main(){
         '<linearGradient id="nxcBezelIn" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#dfe4ec"/><stop offset=".5" stop-color="#4a5160"/><stop offset="1" stop-color="#aab1bf"/></linearGradient>' +
         '<radialGradient id="nxcFace" cx=".36" cy=".3" r=".9"><stop offset="0" stop-color="#22304f"/><stop offset=".55" stop-color="#0d1426"/><stop offset="1" stop-color="#05070f"/></radialGradient>' +
         '<linearGradient id="nxcIdx" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c3cad6"/><stop offset=".5" stop-color="#eef1f6"/><stop offset="1" stop-color="#8f97a6"/></linearGradient>' +
-        '<linearGradient id="nxcGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".13"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
         '</defs>' +
         '<circle cx="200" cy="200" r="197" fill="url(#nxcBezel)"/><circle cx="200" cy="200" r="186" fill="url(#nxcBezelIn)"/><circle cx="200" cy="200" r="181" fill="#03050a"/>' +
         '<circle cx="200" cy="200" r="179" fill="url(#nxcFace)"/>' +
@@ -3067,24 +3069,30 @@ void main(){
       s += '<text x="200" y="128" class="nxc-brand">NEXUS</text><text x="200" y="145" class="nxc-sub">AUTOMATIC</text>' +
         '<rect x="318" y="186" width="44" height="28" rx="3" fill="#f3f5f9"/><rect x="318" y="186" width="44" height="28" rx="3" fill="none" stroke="#8f97a6" stroke-width="1.4"/><text x="340" y="207" class="nxc-date" data-c="dnum"></text>' +
         '<text x="200" y="282" class="nxc-day" data-c="dow3"></text>' +
-        // hands: each a pair of facets (a lit side and a shaded side) over a soft offset shadow
-        '<g data-c="hh"><polygon points="196,214 200,92 204,214 200,226" fill="#000" opacity=".4" transform="translate(3 5)"/><polygon points="200,226 193.5,200 200,92" fill="#f7f9fc"/><polygon points="200,226 206.5,200 200,92" fill="#aab2c0"/></g>' +
-        '<g data-c="mh"><polygon points="197,216 200,44 203,216 200,230" fill="#000" opacity=".4" transform="translate(3 6)"/><polygon points="200,230 195,200 200,44" fill="#f7f9fc"/><polygon points="200,230 205,200 200,44" fill="#aab2c0"/></g>' +
-        '<g data-c="sh"><line x1="200" y1="246" x2="200" y2="30" stroke="#000" stroke-opacity=".35" stroke-width="1.6" transform="translate(3 7)"/><line x1="200" y1="246" x2="200" y2="30" class="nxc-sec" stroke-width="1.6"/><rect x="197.2" y="218" width="5.6" height="28" rx="2.8" class="nxc-secfill"/><circle cx="200" cy="62" r="3.4" class="nxc-secfill"/></g>' +
-        '<circle cx="200" cy="200" r="7" fill="#e9edf3"/><circle cx="200" cy="200" r="3" class="nxc-secfill"/>' +
-        '<circle cx="200" cy="200" r="179" fill="url(#nxcGlass)"/></svg>';
-      return s;
+        '</svg>';
+      // The hands are separate layers over the dial, turned with a CSS transform: the graphics chip just
+      // rotates a finished picture, so the dial (gradients, indices, lettering) is painted once and never
+      // again. Each hand is a pair of facets (a lit side and a shaded side) over a soft offset shadow.
+      function layer(key, inner) { return '<svg class="nxc-hand" viewBox="0 0 400 400" aria-hidden="true" data-c="' + key + '">' + inner + '</svg>'; }
+      s += layer('hh', '<polygon points="196,214 200,92 204,214 200,226" fill="#000" opacity=".4" transform="translate(3 5)"/><polygon points="200,226 193.5,200 200,92" fill="#f7f9fc"/><polygon points="200,226 206.5,200 200,92" fill="#aab2c0"/>') +
+        layer('mh', '<polygon points="197,216 200,44 203,216 200,230" fill="#000" opacity=".4" transform="translate(3 6)"/><polygon points="200,230 195,200 200,44" fill="#f7f9fc"/><polygon points="200,230 205,200 200,44" fill="#aab2c0"/>') +
+        layer('sh', '<line x1="200" y1="246" x2="200" y2="30" stroke="#000" stroke-opacity=".35" stroke-width="1.6" transform="translate(3 7)"/><line x1="200" y1="246" x2="200" y2="30" class="nxc-sec" stroke-width="1.6"/><rect x="197.2" y="218" width="5.6" height="28" rx="2.8" class="nxc-secfill"/><circle cx="200" cy="62" r="3.4" class="nxc-secfill"/>') +
+        '<svg class="nxc-cap" viewBox="0 0 400 400" aria-hidden="true"><defs><linearGradient id="nxcGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".13"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
+        '<circle cx="200" cy="200" r="7" fill="#e9edf3"/><circle cx="200" cy="200" r="3" class="nxc-secfill"/><circle cx="200" cy="200" r="179" fill="url(#nxcGlass)"/></svg>';
+      return '<div class="nxc-dialbox">' + s + '</div>';
     }
     function ringSvg() {
-      var R = [[176, 3], [158, 5], [136, 8]], s = '<svg class="nxc-rings" viewBox="0 0 400 400" aria-hidden="true">';
+      var R = [[176, 3], [158, 5], [136, 8]], s = '<svg class="nxc-rings" viewBox="0 0 400 400" aria-hidden="true">', heads = '';
       for (var k = 0; k < 60; k++) s += '<line x1="200" y1="6" x2="200" y2="' + (k % 5 === 0 ? 14 : 10) + '" stroke="#fff" stroke-opacity="' + (k % 5 === 0 ? .5 : .2) + '" stroke-width="1" transform="rotate(' + k * 6 + ' 200 200)"/>';
       R.forEach(function (r, i) {
         var c = (2 * Math.PI * r[0]).toFixed(2);
+        // the glow is a wider, fainter copy of the arc (a plain stroke: no blur filter to recompute)
         s += '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="' + r[1] + '"/>' +
-          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + '" stroke-width="' + r[1] + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="arc' + i + '" data-len="' + c + '"/>' +
-          '<circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 2.2) + '" class="nxc-head" data-c="head' + i + '"/>';
+          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + ' nxc-arcglow" stroke-width="' + (r[1] + 7) + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="glow' + i + '"/>' +
+          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + '" stroke-width="' + r[1] + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="arc' + i + '" data-len="' + c + '"/>';
+        heads += '<svg class="nxc-hand" viewBox="0 0 400 400" aria-hidden="true" data-c="head' + i + '"><circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 6) + '" fill="#fff" opacity=".16"/><circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 2.2) + '" fill="#fff"/></svg>';
       });
-      return s + '</svg>';
+      return s + '</svg>' + heads;
     }
 
     var root = document.createElement('div'); root.className = 'nx-clock'; root.setAttribute('role', 'img');
@@ -3092,7 +3100,7 @@ void main(){
       '<div class="nxc-bg"><i></i><i></i><i></i></div><div class="nxc-vig"></div>' +
       '<div class="nxc-stage">' +
       '<section class="nxc-face nxc-horizon"><div class="nxc-time"><span data-c="hm"></span><sup data-c="ap"></sup></div>' +
-      '<div class="nxc-line"><i data-c="fill"></i><b data-c="dot"></b></div>' +
+      '<div class="nxc-line" data-c="line"><i data-c="fill"></i><b data-c="dot"></b></div>' +
       '<div class="nxc-meta"><span data-c="date"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx"></span></div></section>' +
       '<section class="nxc-face nxc-chrono"><div class="nxc-col nxc-left"><div class="nxc-big" data-c="dow"></div><div class="nxc-small" data-c="date2"></div></div>' + dialSvg() +
       '<div class="nxc-col nxc-right"><div class="nxc-big" data-c="temp"></div><div class="nxc-small" data-c="desc"></div></div></section>' +
@@ -3110,7 +3118,7 @@ void main(){
       put('hint', N.saver && N.saver() ? 'Tap to go back' : STY[si].charAt(0) + STY[si].slice(1).toLowerCase() + '  ·  tap for another face');
       root.classList.add('nxc-hinting'); clearTimeout(hintTimer); hintTimer = later(function () { root.classList.remove('nxc-hinting'); }, 3200);
     }
-    function face() { root.setAttribute('data-face', STY[si].toLowerCase()); hint(); }
+    function face() { root.setAttribute('data-face', STY[si].toLowerCase()); arcAt = 0; hint(); }
     layer.onclick = function (e) {
       if (e.target.closest && e.target.closest('#xpClose,#xpNext')) return;
       if (N.saver && N.saver()) { N.saverOff(); XP.close(); return; }
@@ -3119,19 +3127,29 @@ void main(){
     text('xpTop', ''); text('xpBottom', '');
     face();
 
-    var lastSec = -1, lastMin = -1;
-    function rot(n, deg) { if (n) n.setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' 200 200)'); }
+    // What moves every frame is moved with CSS transforms only (hands, ring heads, the minute line and its
+    // dot): the graphics chip slides finished layers and nothing is repainted. The ring arcs do have to be
+    // repainted to grow, so they are redrawn five times a second, which the eye cannot tell from thirty.
+    var lastSec = -1, lastMin = -1, lineW = 0, arcAt = 0;
+    function rot(n, deg) { if (n) n.style.transform = 'rotate(' + deg.toFixed(2) + 'deg)'; }
     function arc(i, frac) {
-      var a = el['arc' + i], h = el['head' + i]; if (!a) return;
-      a.setAttribute('stroke-dashoffset', (a.getAttribute('data-len') * (1 - Math.max(.0001, frac))).toFixed(2));
-      if (h) h.setAttribute('transform', 'rotate(' + (frac * 360).toFixed(2) + ' 200 200)');
+      var a = el['arc' + i], g = el['glow' + i]; if (!a) return;
+      var off = (a.getAttribute('data-len') * (1 - Math.max(.0001, frac))).toFixed(2);
+      a.setAttribute('stroke-dashoffset', off); if (g) g.setAttribute('stroke-dashoffset', off);
     }
-    loop(function () {
+    loop(function (now) {
       var t = nowParts(), st = STY[si], whole = Math.floor(t.s);
-      // sweeping parts move every frame (they are cheap: one transform each)
       if (st === 'CHRONOGRAPH') { rot(el.sh, t.s * 6); rot(el.mh, (t.m + t.s / 60) * 6); rot(el.hh, ((t.h % 12) + t.m / 60 + t.s / 3600) * 30); }
-      else if (st === 'ORBIT') { arc(0, t.s / 60); arc(1, (t.m + t.s / 60) / 60); arc(2, ((t.h % 12) + t.m / 60) / 12); }
-      else if (st === 'HORIZON') { var f = t.s / 60; if (el.fill) el.fill.style.transform = 'scaleX(' + f.toFixed(4) + ')'; if (el.dot) el.dot.style.left = (f * 100).toFixed(2) + '%'; }
+      else if (st === 'ORBIT') {
+        var fs = t.s / 60, fm = (t.m + t.s / 60) / 60, fh = ((t.h % 12) + t.m / 60) / 12;
+        rot(el.head0, fs * 360); rot(el.head1, fm * 360); rot(el.head2, fh * 360);
+        if (now - arcAt > 200 || now < arcAt) { arcAt = now; arc(0, fs); arc(1, fm); arc(2, fh); }
+      }
+      else if (st === 'HORIZON') {
+        var f = t.s / 60;
+        if (!lineW || whole !== lastSec) lineW = el.line ? el.line.clientWidth : 0;
+        if (el.fill) el.fill.style.transform = 'scaleX(' + f.toFixed(4) + ')'; if (el.dot) el.dot.style.transform = 'translate3d(' + (f * lineW).toFixed(1) + 'px,0,0)';
+      }
       if (whole === lastSec) return; lastSec = whole;
       // everything written is refreshed once a second, and only when it has changed
       var h12 = t.h % 12 || 12, hm = h12 + ':' + (t.m < 10 ? '0' : '') + t.m, ap = t.h < 12 ? 'AM' : 'PM';

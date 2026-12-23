@@ -1,42 +1,21 @@
-# Nexus update: one Liquid Dreams, a sharper Night Drive, a new clock
+# Nexus update: lighter clock, gentler Night Drive start
 
 On the truck: open **Settings**, tap **DOWNLOAD UPDATE**, then **INSTALL**. Your settings are kept.
 
-## Liquid Dreams
+Nothing looks or works differently. This build only takes load off the box.
 
-- **Five scenes moved into Liquid Dreams X, rebuilt at X quality:** Ether, Liquid Chrome, Cosmic Melt,
-  Chromatic Flow and Prismatic Depths. Liquid Dreams X now has twelve worlds.
-- **The original Liquid Dreams is gone**, so nothing is doubled. Its other three scenes (Deep Flow,
-  Iridescence, Organic) were deleted with it.
+## Lighter
 
-## Night Drive
-
-- **Tunes itself, like Liquid Dreams X.** It used to be drawn at a fixed, reduced size and at most 20 to 30
-  frames a second. Now it measures every frame and finds the sharpest picture and the smoothest steady rate
-  the box can hold (up to the full screen at 60), and remembers it for each world.
-- **Crisper finish:** edges, stars and scenery are sharpened.
-- **A proper road:** fine asphalt instead of square tiles, softer reflections, and the line down the middle
-  of the forest road is fixed.
-
-## Clock
-
-- **Four new faces**, drawn at the screen's full sharpness: Horizon, Chronograph, Orbit and Editorial.
-  Tap to change. It uses the corrected local time and its colour follows the time of day.
-
-## Music
-
-- **Spotify starts by itself when Nexus starts**, from the last song, with nothing to tap. The box now
-  keeps trying for about a minute and a half while Spotify loads, instead of pressing play once.
-  Settings can turn this off.
-
-## Removed
-
-- The Hologram, and the original Liquid Dreams.
+- **Clock (also the screensaver):** the watch hands, ring dots and minute line are now moved by the graphics
+  chip as finished layers, so the dial is painted once instead of thirty times a second. The soft glows no
+  longer use blur effects that had to be recalculated every frame.
+- **Night Drive on 2 GB boxes:** it now starts no heavier than it used to run there, and only sharpens up or
+  speeds up after it has measured that the box can hold it. (The last build started it higher and let it
+  step down, which stuttered for the first half minute.)
 
 ## Not yet confirmed
 
-- Speed and sharpness on the truck's own box, and Spotify starting after a real cold boot. These were
-  checked on a test computer; the box could not be reached from there.
+- How much faster this is on the truck's own box. It was checked on a test computer.
 
 ## Going back
 

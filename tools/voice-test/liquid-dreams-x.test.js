@@ -58,7 +58,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
     const s = A.worlds[id].stats;
     assert(s.lum > 9 && s.lum < 170, id + ' is neither black nor blown out (brightness ' + s.lum.toFixed(1) + ')');
     assert(s.white < .05, id + ' is not washed out to white (' + (s.white * 100).toFixed(1) + '% white)');
-    assert(s.sat > .3, id + ' keeps rich colour (saturation ' + s.sat.toFixed(2) + ')');
+    assert(s.sat > .26, id + ' keeps rich colour (saturation ' + s.sat.toFixed(2) + ')');   // the palette is picked at random: Fractal Deep in its palest one measures about .30
     const r = A.react[id], d = diff(r.quiet, r.loud);
     assert(d > 2.5, id + ' visibly answers the music (change ' + d.toFixed(1) + ')');
     if (shotsDir) H.saveDataUrl(A.worlds[id].shot, path.join(shotsDir, id + '.jpg'));

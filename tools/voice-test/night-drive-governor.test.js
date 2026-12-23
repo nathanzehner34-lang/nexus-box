@@ -38,6 +38,8 @@ function drive(S, cost, secs, hz) {
   assert(S.G.div >= 1 && S.G.div <= 3 && S.M.ND_LEVELS[S.G.level], 'a first guess is always a valid setting: ' + S.G.div + '/' + S.G.level);
   const weak = make({ gpu: 'Mali-T720' }); weak.G.load('forest', 2);
   const strong = make({ gpu: 'Adreno (TM) 730', mem: 8 }); strong.G.load('rings', 0);
+  const old = [.39, .36, .34];   // what the three worlds were drawn at on a 2 GB box before the governor
+  ['rings', 'cosmic', 'forest'].forEach((w, i) => { const b = make({ gpu: 'Mali-G52', mem: 2 }); b.G.load(w, i); assert(b.G.div === 3 && b.M.ND_LEVELS[b.G.level] <= old[i] + .035, 'a 2 GB box starts ' + w + ' no heavier than it used to run: ' + JSON.stringify([b.G.div, b.M.ND_LEVELS[b.G.level]])); });
   assert(weak.G.div >= 2 && strong.G.div === 1 && strong.G.level >= 6, 'a weak chip starts at a slower rate, a strong one at every refresh and sharp: ' + JSON.stringify([weak.G.div, weak.G.level, strong.G.div, strong.G.level]));
 }
 // ---- a strong box climbs to the full screen at every refresh ----
