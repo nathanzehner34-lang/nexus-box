@@ -208,9 +208,9 @@
     return playIntro().then(function () {
       booting = false;
       setTimeout(preloadExperiences, 5000);
-      // carry on with the music from where it was left, without opening Spotify and with nothing to tap
-      // (Settings can turn this off). The box keeps trying until Spotify has loaded and is really playing.
-      if (pref('musicOnStart') !== '0' && A && (A.musicOnStart || A.musicResume)) setTimeout(function () { try { if (A.musicOnStart) A.musicOnStart(); else A.musicResume(); } catch (e) {} }, 600);
+      // Spotify is left asleep at start-up: it starts when a play button is tapped (the music bar on the home
+      // screen and over the experiences, Party Mode, or the Spotify button), so Nexus has the box to itself until then.
+      setTimeout(function () { try { if (window.NexusMusicBar) NexusMusicBar.show(); } catch (e) {} }, 900);   // show where the play button is, once
     });
   }
 
@@ -465,10 +465,11 @@
   }
   function clip(s) { s = String(s || ''); return s.length > 140 ? s.slice(0, 137) + '…' : s; }
 
-  // Warm up the line to Google right after start so the first answer isn't slow.
+  // Warm up the line to Google once after start so the first answer isn't slow. It is no longer re-warmed
+  // every few minutes in the background: listen() opens it again the moment you start talking.
   var aiClock = { start: 0 };
   function warmAI() { var k = aiKey(); if (!k) return; http('GET', 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', null, { 'x-goog-api-key': k }).catch(function () {}); }
-  setTimeout(warmAI, 2500); setInterval(warmAI, 4 * 60 * 1000);
+  setTimeout(warmAI, 2500);
 
   function aiErrorLine(e) {
     var m = e && e.message;
@@ -487,7 +488,7 @@
     [/thank/, ['Anytime.', 'That\'s what I\'m here for.', 'Of course.']],
     [/time/, [null]],
     [/your name|who are you/, ['I\'m Nexus, the onboard system for this truck.']],
-    [/bored/, ['Try Trivia Night or Story Mode. Both are one tap away.', 'We could run a round of trivia. Your call.']],
+    [/bored/, ['Try Party Mode or Hyperspace. Both are one tap away.', 'Put on Liquid Dreams X and turn it up. Your call.']],
     [/hello|hey|hi\b/, ['Hello. Systems are standing by.', 'Hey. What do you need?']]
   ];
   function offlineReply(text) {
@@ -612,12 +613,12 @@
 
   var COMMANDS = [
     [/\b(youtube|smart ?tube)\b/, 'youtube'], [/\b(spotify|music)\b/, 'music'], [/\bstremio|stream ?io\b/, 'stremio'], [/\b(maps?|navigation|navigate)\b/, 'maps'],
-    [/\b(messages?|texts?)\b/, 'messages'], [/\bparty\b/, 'party'], [/\btrivia\b/, 'trivia'],
+    [/\b(messages?|texts?)\b/, 'messages'], [/\bparty\b/, 'party'], [/\bhyper ?space\b/, 'hyperspace'],
     [/\bnight drive\b/, 'night'],
     [/\b(all apps|app drawer)\b/, 'apps'], [/\bsettings\b/, 'settings']
   ];
   function matchCommand(t) {
-    if (!/\b(open|launch|start|turn|engage|activate|run|play|go to|show|enable|disable|switch|stop|end)\b/.test(t) && !/^(party mode|night drive|trivia|story mode|brief me|intruder alert)/.test(t)) return null;
+    if (!/\b(open|launch|start|turn|engage|activate|run|play|go to|show|enable|disable|switch|stop|end)\b/.test(t) && !/^(party mode|night drive|hyper ?space|story mode|brief me|intruder alert)/.test(t)) return null;
     for (var i = 0; i < COMMANDS.length; i++) if (COMMANDS[i][0].test(t)) return COMMANDS[i][1];
     return null;
   }
@@ -720,12 +721,11 @@
       case 'liquiddreams': case 'liquidx': openExperience('liquidx'); break;   // the old Liquid Dreams name opens Liquid Dreams X
       case 'env': openEnvironments(); break;
       case 'phones': openPhones(); break;
-      case 'clock': openExperience('clockface'); break;
+      case 'hyperspace': fromVisuals = false; openExperience('hyperspace'); break;
       case 'lyrics': openExperience('lyrics'); break;
       default: if (name && name.indexOf('vis:') === 0) { fromVisuals = false; openExperience(name.slice(4)); } break;
       case 'visuals': openVisuals(); break;
       case 'night': fromVisuals = false; openExperience('nightdrive'); break;
-      case 'trivia': openTrivia(); break;
       case 'story': openStory(); break;
       case 'intruder': runIntruder(); break;
       case 'apps': openApps(); break;
@@ -840,7 +840,7 @@
   setTimeout(phoneSync, 3000);
 
   // ================= NEXUS TALKS FIRST, DJ INTROS, SCREENSAVER, SECRETS =================
-  var lastRemark = Date.now(), lastDJ = 0, djSongs = 0, saverOn = false;
+  var lastRemark = Date.now(), lastDJ = 0, djSongs = 0;
   function homeIdle() { return $('panel').classList.contains('hidden') && !(window.XP && XP.active) && !P.on && !awaySince && !booting && !(window.NexusCinema && NexusCinema.isOpen()); }
   function unprompted(what, tokens) {
     if (!aiKey() || Nexus.speaking || heardResolve || booting || awaySince) return;
@@ -852,7 +852,6 @@
     if (pref('talkFirst') !== '0' && now - lastRemark > 15 * 60000 && now - lastTouchAt > 3 * 60000 && now - lastTouchAt < 45 * 60000 && homeIdle()) {
       lastRemark = now; unprompted('Make a quick passing remark to Nathan about the time of day, the weather, the drive, or something you remember about him.');
     }
-    if (pref('saver') !== '0' && !saverOn && homeIdle() && !Nexus.speaking && now - lastTouchAt > 5 * 60000) { saverOn = true; openExperience('clockface'); }
   }, 30000);
   function djIntro(title) {
     djSongs++;
@@ -866,7 +865,7 @@
     CATALOG.push([el.getAttribute('data-act'), el.querySelector('.ic').innerHTML, el.querySelector('.lb').textContent]);
   });
   var DEFAULT_TILES = CATALOG.map(function (c) { return c[0]; });
-  if (['2', '3', '4', '5', '6', '7', '8', '9'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '9'); }
+  if (['2', '3', '4', '5', '6', '7', '8', '9', '10'].indexOf(pref('homeVer')) < 0) { setPref('homeTiles', ''); setPref('homeVer', '10'); }
   if (pref('homeVer') === '2') {
     var oldT = (pref('homeTiles') || '').split(',').filter(Boolean);
     if (oldT.length) {
@@ -917,6 +916,14 @@
       setPref('homeTiles', t9.join(','));
     }
     setPref('homeVer', '9');
+  }
+  if (pref('homeVer') === '9') {
+    // Trivia Night and the Clock are gone, and Hyperspace arrived: a custom layout loses the two removed
+    // buttons and gets Hyperspace right after Liquid Dreams X (it can be moved or hidden like any other).
+    var t10 = (pref('homeTiles') || '').split(',').filter(Boolean).filter(function (k) { return k !== 'trivia' && k !== 'clock'; });
+    if (t10.length && t10.indexOf('hyperspace') < 0) { var lx = t10.indexOf('liquidx'); t10.splice(lx >= 0 ? lx + 1 : Math.max(0, t10.indexOf('settings')), 0, 'hyperspace'); }
+    setPref('homeTiles', t10.join(','));
+    setPref('homeVer', '10');
   }
   var VIS_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12c2.5-3 5.5-3 8.5 0s6 3 8.5 0"/></svg>';
   function fullCatalog() {
@@ -1328,81 +1335,6 @@
   }
   $('panelClose').addEventListener('click', closePanel);
 
-  // ---- Trivia night
-  var TRIVIA_BANK = [
-    ['What is the largest planet in our solar system?', ['Saturn', 'Jupiter', 'Neptune', 'Earth'], 1, 'Jupiter is so big that more than 1,300 Earths could fit inside it.'],
-    ['How many wheels does a standard semi-truck usually have?', ['10', '14', '18', '22'], 2, 'That is why they are called eighteen-wheelers.'],
-    ['Which animal is known as the ship of the desert?', ['Camel', 'Horse', 'Elephant', 'Llama'], 0, 'Camels can drink about 100 litres of water in one go.'],
-    ['What is the hardest natural substance on Earth?', ['Gold', 'Iron', 'Diamond', 'Quartz'], 2, 'Diamond is pure carbon arranged in a super strong crystal.'],
-    ['Which country has the longest coastline in the world?', ['Russia', 'Australia', 'Canada', 'Norway'], 2, 'Canada has over 200,000 kilometres of coastline.'],
-    ['How many hearts does an octopus have?', ['One', 'Two', 'Three', 'Four'], 2, 'Two pump blood to the gills and one to the rest of the body.'],
-    ['What gas do plants absorb from the air?', ['Oxygen', 'Carbon dioxide', 'Nitrogen', 'Helium'], 1, 'Plants turn carbon dioxide and sunlight into sugar and oxygen.'],
-    ['What is the fastest land animal?', ['Lion', 'Pronghorn', 'Cheetah', 'Greyhound'], 2, 'A cheetah can hit around 110 kilometres per hour in short bursts.'],
-    ['Which planet is known as the Red Planet?', ['Venus', 'Mars', 'Mercury', 'Jupiter'], 1, 'Mars is red because of iron oxide, basically rust, in its soil.'],
-    ['What is the capital city of Canada?', ['Toronto', 'Vancouver', 'Ottawa', 'Montreal'], 2, 'Ottawa was chosen as the capital by Queen Victoria in 1857.'],
-    ['How many bones are in the adult human body?', ['106', '206', '306', '156'], 1, 'Babies are born with closer to 300, and some fuse together as they grow.'],
-    ['What colour is a polar bear\'s skin?', ['White', 'Pink', 'Black', 'Grey'], 2, 'Their fur is actually see-through and the skin underneath is black.'],
-    ['Which ocean is the largest?', ['Atlantic', 'Indian', 'Arctic', 'Pacific'], 3, 'The Pacific covers about a third of the Earth\'s surface.'],
-    ['What does a seismograph measure?', ['Wind', 'Earthquakes', 'Rainfall', 'Temperature'], 1, 'It records the shaking of the ground during earthquakes.'],
-    ['How long does light from the Sun take to reach Earth?', ['8 seconds', '8 minutes', '8 hours', '8 days'], 1, 'About eight minutes and twenty seconds.']
-  ];
-  var trivia = null;
-
-  function fetchQuestion() {
-    var used = trivia.asked.slice(-15).join(' | ');
-    var sys = 'You write fun pub-style trivia for a group in a truck. Mix of general knowledge, science, sports, movies, music, geography, history and cars. ' +
-      'Medium difficulty. Return ONLY JSON: {"question": string, "options": [4 short strings], "answer_index": 0-3, "fact": one short fun fact sentence}. ' +
-      'Do not repeat these recent questions: ' + used;
-    return askAI([{ role: 'user', parts: [{ text: 'Give me the next trivia question.' }] }], sys, { json: true, temperature: 1.0, maxTokens: 1024 })
-      .then(function (txt) {
-        var m = txt.match(/\{[\s\S]*\}/); var j = JSON.parse(m ? m[0] : txt);
-        if (!j.question || !j.options || j.options.length !== 4) throw new Error('shape');
-        return [j.question, j.options, Number(j.answer_index), j.fact || ''];
-      })
-      .catch(function () {
-        var pool = TRIVIA_BANK.filter(function (q) { return trivia.asked.indexOf(q[0]) < 0; });
-        return pick(pool.length ? pool : TRIVIA_BANK);
-      });
-  }
-
-  function openTrivia() {
-    trivia = { n: 0, right: 0, wrong: 0, asked: [], locked: true };
-    openPanel('TRIVIA NIGHT', '<div class="muted">Loading the first question…</div>', function () { trivia = null; });
-    say('Trivia night is on. Tap your answer on the screen.').then(nextQuestion);
-  }
-  function nextQuestion() {
-    if (!trivia) return;
-    trivia.locked = true;
-    $('panelBody').innerHTML = '<div class="muted">Thinking of a good one…</div>';
-    fetchQuestion().then(function (q) {
-      if (!trivia) return;
-      trivia.n++; trivia.asked.push(q[0]); trivia.cur = q;
-      var L = ['A', 'B', 'C', 'D'];
-      $('panelBody').innerHTML = '<div class="score">QUESTION ' + trivia.n + ' · <span class="green">RIGHT ' + trivia.right + '</span> · <span class="red">WRONG ' + trivia.wrong + '</span></div>' +
-        '<div class="tq">' + esc(q[0]) + '</div><div class="topts">' +
-        q[1].map(function (o, i) { return '<div class="topt" data-i="' + i + '"><b>' + L[i] + '.</b> ' + esc(o) + '</div>'; }).join('') +
-        '</div><div id="tAfter"></div>';
-      Array.prototype.forEach.call(document.querySelectorAll('.topt'), function (el) {
-        el.addEventListener('click', function () { answer(Number(el.getAttribute('data-i'))); });
-      });
-      trivia.locked = false;
-      say('Question ' + trivia.n + '. ' + q[0] + ' ' + q[1].map(function (o, i) { return L[i] + ', ' + o + '.'; }).join(' '));
-    });
-  }
-  function answer(i) {
-    if (!trivia || trivia.locked) return;
-    trivia.locked = true;
-    stopTalking();
-    var q = trivia.cur; if (!(q[2] >= 0 && q[2] < 4)) q[2] = 0; var opts = document.querySelectorAll('.topt'), ok = i === q[2];
-    opts[q[2]].classList.add('right');
-    if (!ok) opts[i].classList.add('wrong');
-    if (ok) trivia.right++; else trivia.wrong++;
-    $('tAfter').innerHTML = '<p>' + (ok ? '<span class="green">Correct.</span> ' : '<span class="red">Not quite.</span> ') + esc(q[3]) + '</p>' +
-      '<span class="btn go" id="tNext">NEXT QUESTION</span>';
-    $('tNext').addEventListener('click', function () { stopTalking(); nextQuestion(); });
-    say((ok ? reactLine(true) : reactLine(false) + ' The answer was ' + q[1][q[2]] + '.') + ' ' + q[3]);
-  }
-
   // ---- Story mode
   var GENRES = ['a sci-fi adventure about a long-haul trucker hauling mysterious cargo between planets', 'a mystery on a lonely northern highway',
     'a heist story with a crew of clever misfits', 'a northern legend told around a campfire', 'a survival story in a deep winter storm',
@@ -1480,7 +1412,7 @@
       '<div class="field"><label>HOME SCREEN BUTTONS</label><div class="hint">Pick which buttons are on the home screen and put them in any order. You can add any visual as its own button.</div><span class="btn go" id="sHome">CUSTOMIZE BUTTONS</span></div>' +
       '<div class="field"><label>GOOGLE AI KEY (FREE)</label>' +
       '<input type="password" id="sKey" placeholder="Paste your Gemini API key" value="' + esc(pref('gemini_key')) + '">' +
-      '<div class="hint">Get a free key at aistudio.google.com → Get API key. This powers chat, trivia and stories.</div>' +
+      '<div class="hint">Get a free key at aistudio.google.com → Get API key. This powers chat and stories.</div>' +
       '<span class="btn go" id="sKeySave">SAVE KEY</span><span class="btn" id="sKeyTest">TEST AI</span><div id="sKeyMsg" class="hint">' + (lastAiError ? 'Last AI problem: ' + esc(lastAiError) : (window.NEXUS_DEFAULT_KEY ? 'A built-in key is installed. A key saved here overrides it.' : '')) + '</div></div>' +
 
       '<div class="field"><label>BACKUP CITY (USED IF GPS IS OFF)</label>' +
@@ -1495,7 +1427,7 @@
       '<span class="btn go" id="sVoiceTest">TEST VOICE</span></div>' +
 
       '<div class="field"><label>HOW NEXUS BEHAVES</label>' +
-      [['talkFirst', 'Talks first'], ['dj', 'DJ song intros'], ['saver', 'Clock screensaver'], ['showSpeed', 'Show AI response speed']].map(function (o) {
+      [['talkFirst', 'Talks first'], ['dj', 'DJ song intros'], ['showSpeed', 'Show AI response speed']].map(function (o) {
         var on = pref(o[0]) !== '0'; return switchHtml('data-toggle="' + o[0] + '"', o[1], on); }).join('') +
       '<div class="hint">Nexus remembers ' + memories().length + ' thing' + (memories().length === 1 ? '' : 's') + ' about you. Say "remember that…" to add one, or "forget everything".</div>' +
       '<span class="btn" id="sForget">CLEAR NEXUS MEMORY</span></div>' +
@@ -1509,8 +1441,7 @@
       '<div class="hint">Opens Android settings. Turn Nexus ON in the list, then come back. If your box says it\'s unavailable, do this instead: open Spotify → Settings (gear) → scroll to "Device broadcast status" → turn it ON. Nexus will then see your songs.</div></div>' +
       '<div class="field"><label>SPOTIFY</label>' +
       switchHtml('data-toggle="exitBubble"', 'Show a "‹ NEXUS" button over Spotify', pref('exitBubble') !== '0') +
-      switchHtml('data-toggle="musicOnStart"', 'Start Spotify by itself when Nexus starts (carries on from the last song, nothing to tap)', pref('musicOnStart') !== '0') +
-      switchHtml('data-toggle="musicBar"', 'Show music buttons over Liquid Dreams, Night Drive and Visuals', pref('musicBar') !== '0') +
+      switchHtml('data-toggle="musicBar"', 'Show the music buttons at the top of the screen (they fade away, and come back when you touch the screen)', pref('musicBar') !== '0') +
       (A && A.exitBubbleAllowed && !A.exitBubbleAllowed() ? '<span class="btn go" id="sExitAllow">ALLOW THE EXIT BUTTON</span><div class="hint">Opens Android settings. Turn on "Allow display over other apps" for Nexus, then come back.</div>' : '') +
       '<div class="hint">While Spotify is open, tap the floating button to come straight back to Nexus. Drag it to move it.</div></div>' +
       '<div class="field"><label>LIVE ENVIRONMENT</label><div class="hint">The animated world behind the Nexus screens: choose Aurora World, Neon Dimension, Cosmic Nebula, Abstract Infinity or Liquid Universe, cycle through them, and adjust motion, brightness and quality. They move on their own and do not react to music.</div>' +
@@ -1562,7 +1493,7 @@
   // Experiences (loaded only when first opened, run only while on screen)
   // ------------------------------------------------------------------
   window.NX = {
-    latestPhoto: function () { try { return PH.photos[0] && A && A.photoData ? A.photoData(PH.photos[0]) : ''; } catch (e) { return ''; } }, saver: function () { return saverOn; }, saverOff: function () { saverOn = false; }, say: say, sayLine: sayLine, voiceLine: voiceLine, sayVoiceLine: sayVoiceLine, stopTalking: stopTalking, listen: listen, handleSpeech: function (t) { return handleSpeech(t); },
+    latestPhoto: function () { try { return PH.photos[0] && A && A.photoData ? A.photoData(PH.photos[0]) : ''; } catch (e) { return ''; } }, say: say, sayLine: sayLine, voiceLine: voiceLine, sayVoiceLine: sayVoiceLine, stopTalking: stopTalking, listen: listen, handleSpeech: function (t) { return handleSpeech(t); },
     pauseForTalk: pauseForTalk, resumeAfterTalk: resumeAfterTalk,
     getCoords: function () { return getCoords(); }, pref: pref, http: http, askAI: askAI, pick: pick, wait: wait, esc: esc,
     weather: function () {  return weatherNow; }, place: function () { return placeNow; }, A: A, $: $
@@ -1747,7 +1678,7 @@
     play.t = setTimeout(function () { if (!play) return; play.i++; playStep(); }, (play.secs || +(pref('playSecs') || 45)) * 1000);
   }
   function startPlaythrough(list, label, secs) { stopPlaythrough(); if (!list.length) return; play = { list: list, i: 0, label: label, secs: secs }; playStep(); }
-  window.onXpUserClose = function () { saverOn = false; stopPlaythrough(); backToVisuals(); };
+  window.onXpUserClose = function () { stopPlaythrough(); backToVisuals(); };
   $('xpNext').addEventListener('click', function (e) { e.stopPropagation(); if (play) { play.i++; playStep(); } });
 
   var xpLoaded = false;

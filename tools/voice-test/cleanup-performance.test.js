@@ -16,7 +16,7 @@ assert(!/setInterval\(refreshNews/.test(app) && !/setTimeout\(refreshNews/.test(
 assert(!/briefIn:|briefOut:/.test(app), 'the Daily Briefing voice lines are removed');
 assert(!app.includes("'show': truckShow") , 'no stray truckShow invocation remains');
 assert(!css.includes('#tshow'), 'the Truck Show overlay CSS is removed');
-assert(app.includes('This powers chat, trivia and stories.'), 'the AI key hint text no longer promises briefings');
+assert(app.includes('This powers chat and stories.'), 'the AI key hint text no longer promises briefings or trivia');
 
 // ---------- Shared infrastructure the two removed apps used is preserved ----------
 assert(/function dateStr\(\)/.test(app) && /var weatherNow = null;/.test(app), 'shared date/weather helpers used elsewhere are untouched');
@@ -41,7 +41,7 @@ assert(!/Date\.now\(\) - lastTouch < 900/.test(tapBlock), 'a tap rejected by the
 const launchApp = java.slice(java.indexOf('public boolean launchApp('), java.indexOf('\n        }', java.indexOf('public boolean launchApp(')));
 assert(launchApp.includes('getLaunchIntentForPackage("com.spotify.music")'), 'Spotify is launched directly by package instead of waiting on the full installed-app label scan');
 assert(launchApp.indexOf('spotify') < launchApp.indexOf('List<String[]> list = labels();'), 'the Spotify fast path runs before the slower generic app lookup');
-assert(java.includes('ui.postDelayed(this::warmSpotify, 1200);'), "Spotify's background warm-up starts sooner after boot");
+assert(!java.includes('ui.postDelayed(this::warmSpotify'), 'Spotify is no longer warmed up in the background: it sleeps until play is tapped');
 assert(!/getPreferredActivity|setComponentEnabledSetting/.test(launchApp), "the Spotify fast path never touches Spotify's own settings");
 
 console.log('Nexus cleanup and performance checks passed');

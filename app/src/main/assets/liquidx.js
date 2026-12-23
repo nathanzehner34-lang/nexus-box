@@ -96,7 +96,22 @@ void main(){
  gl_FragColor=vec4(clamp(col,0.,1.),1.);
 }`;
 
-  var WORLDS = [
+  // Shared by the Hyperspace worlds: an exact hash (one texel of the noise texture), the flight route, the
+  // camera that rides it (looking ahead down the route, banking into bends, rolling with the music).
+  var HYP = `
+vec4 hs(vec2 c){return texture2D(nz,(floor(c)+.5)/256.);}
+vec2 pth(float z){return vec2(sin(z*.21)+.55*sin(z*.117+1.7),cos(z*.173+.6)+.5*sin(z*.089+4.1));}
+void cam(vec2 uv,float z,float amp,float fov,out vec3 ro,out vec3 rd){
+ ro=vec3(pth(z)*amp,z);
+ vec3 ta=vec3(pth(z+2.6)*amp,z+2.6);
+ vec3 cw=normalize(ta-ro);
+ float roll=X1.x*.8+(pth(z+1.3).x-pth(z).x)*amp*.55+X1.z;
+ vec3 up=vec3(sin(roll),cos(roll),0.);
+ vec3 cu=normalize(cross(cw,up)),cv=cross(cu,cw);
+ rd=normalize(uv.x*cu+uv.y*cv+fov*cw);
+}
+`;
+  var ALL_WORLDS = [
     // ---------------------------------------------------------------- MERCURY
     { id: 'mercury', cost: 1, name: 'Mercury', tag: 'Liquid chrome and molten metal',
       aff: { bass: .9, bright: -.2, drive: .1, tempo: -.5, calm: .3, regular: 0, vocal: .2 }, pals: ['chrome', 'magma', 'rosegold', 'midnight', 'sunset'],
@@ -614,7 +629,269 @@ vec3 world(vec2 uv){
  return col*(1.-.25*dot(uv,uv));
 }
 vec2 flow(vec2 uv){return -uv*(.0025+B2.x*.006);}
-vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.36);}` }
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.36);}` },
+    // ================================================================ HYPERSPACE
+    // The worlds below belong to Hyperspace (its own home tile). They share a few pieces (HYP): a flight
+    // route that never repeats (sums of waves that never line up), a camera that rides it and banks into the
+    // bends, and a tunnel tracer. Flight time T is measured from the start of each tunnel plus a random start
+    // along the route, so every visit is a different stretch and the numbers stay small and exact.
+    // X1 = roll (turns over on snares), slow twist, kick nudge, kick strength.
+    // ---------------------------------------------------------------- WORMHOLE
+    { id: 'wormhole', set: 'hyper', cost: 1, name: 'Wormhole', tag: 'A living tunnel of liquid light',
+      aff: { bass: .7, bright: -.1, drive: .3, tempo: .1, calm: .1, regular: 0, vocal: .2 }, pals: ['ultraviolet', 'abyss', 'neon', 'magma', 'aurora', 'midnight'],
+      src: HYP + `
+float wh(float th,float z){
+ vec2 w=vec2(cos(th),sin(th));
+ float n=n1(w*1.7+vec2(z*.36,-z*.25));
+ float v=n1(w*3.3+vec2(z*.75+n*1.7,z*.3-T*.18));
+ float h=n*.55+(1.-abs(2.*v-1.))*.45;
+ if(Q>.5)h+=(n1(w*7.+vec2(-z*1.4,z*.9+T*.25))-.5)*.12;
+ return h;
+}
+vec3 world(vec2 uv){
+ float Z=T*4.4+B4.x*.35;
+ vec3 ro,rd;cam(uv,Z,1.3,1.02-B2.x*.1,ro,rd);
+ float steps=Q<.5?18.:Q<1.5?26.:34.;
+ float t=0.,d=1.;vec3 p=ro;vec2 q=vec2(0.);
+ for(int i=0;i<34;i++){
+  if(float(i)>=steps)break;
+  p=ro+rd*t;q=p.xy-pth(p.z)*1.3;
+  float rad=1.12+.13*sin(p.z*.7+T*.5)+.09*sin(p.z*.23-T*.31)+B1.x*.1;
+  d=rad-length(q);
+  if(d<.004+.004*t||t>30.)break;
+  t+=d*.9;
+ }
+ float zz=p.z,th=atan(q.y,q.x)+zz*.2+T*.12+X1.y;
+ float e=.05+.006*t;
+ float h=wh(th,zz),ha=wh(th+e,zz),hz=wh(th,zz+e);
+ vec3 rin=-normalize(vec3(q,0.)+1e-5),tg=vec3(-rin.y,rin.x,0.);
+ vec3 n=normalize(rin-(tg*(ha-h)+vec3(0.,0.,1.)*(hz-h))/e*.55);
+ vec3 r=reflect(rd,n);
+ float face=clamp(dot(n,-rd),0.,1.),fres=pow(1.-face,3.);
+ // what the liquid wall mirrors: the dark tube, the light at the end, and bands of coloured light going by
+ float ra=atan(r.y,r.x);
+ vec3 env=mix(P0*.5,P1*.7,smoothstep(-.4,.7,r.z));
+ env+=mix(P2,P3,.5)*pow(max(r.z,0.),5.)*(.7+B2.x*.5);
+ float bars=smoothstep(.55,.95,sin(ra*3.+zz*.35-T*.9)*.5+.5);
+ env+=mix(P2,irid(ra*.3+zz*.06+B4.y)*P2*1.4,.5)*bars*(.4+B1.z*.5);
+ vec3 c=env*(.22+.78*fres)+ramp(.1+.5*h)*(.05+.2*h);
+ float sp=pow(max(dot(r,normalize(vec3(-rin.xy*.5,1.))),0.),26.);
+ c+=mix(P2,P3,.7)*sp*(.5+B2.z*.6+B1.w*.4);
+ // light gathers in the valleys and runs down the tunnel
+ float val=smoothstep(.5,.2,h);
+ float band=pow(.5+.5*sin(zz*1.4-T*3.2+h*4.),3.);
+ float kz=zz-Z-KT*16.;float pulse=exp(-kz*kz*.8)*exp(-KT*1.4)*X1.w;
+ c+=mix(P1,P2,.6)*val*(.16+.5*band+B1.x*.5+B2.x*.4);
+ c+=mix(P2,P3,.6)*pulse*(.35+val*.8);
+ float crest=smoothstep(.72,.95,h);
+ c+=irid(h*1.5+zz*.05+B4.y)*mix(P2,vec3(1.),.25)*crest*(.2+B1.w*.6+B2.z*.6);
+ float fg=exp(-t*.1);
+ vec3 deep=mix(P0,P1,.6)*.55+mix(P1,P2,.5)*(.06+B1.x*.12+B3.y*.2);
+ c=c*fg+deep*(1.-fg);
+ float far=smoothstep(12.,30.,t);
+ c+=mix(P2,P3,.55)*far*far*(.5+B2.w*.2+B2.x*.25);
+ return c*(1.-.28*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return uv*(.0035+B2.x*.007+B3.z*.005);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.3);}` },
+    // ---------------------------------------------------------------- LIGHTSPEED
+    { id: 'lightspeed', set: 'hyper', cost: 0, name: 'Lightspeed', tag: 'Stars pulled into lines of light',
+      aff: { bass: 0, bright: .6, drive: .7, tempo: .7, calm: -.5, regular: .2, vocal: -.1 }, pals: ['midnight', 'abyss', 'neon', 'chrome', 'ultraviolet', 'sunset'],
+      src: HYP + `
+vec3 world(vec2 uv){
+ vec2 c=uv-vec2(sin(T*.11)+.5*sin(T*.071+2.),cos(T*.093)+.4*sin(T*.057))*.1;
+ c=rot(X1.x*.55+X1.z)*c;
+ float r=length(c)+1e-4,a=atan(c.y,c.x),w=1./r,lr=log(r);
+ vec2 e=vec2(cos(a),sin(a));
+ float sp=1.+B2.w*.5+B3.z*.6;
+ vec3 col=P0*.35;
+ // far clouds the stars are flying out of
+ float neb=fbm(e*1.2+vec2(lr*1.05-T*.2,lr*.6+SEED*9.));
+ float neb2=n1(e*2.4+vec2(-lr*1.6+T*.27,lr+3.));
+ col+=ramp(.15+neb*.6)*smoothstep(.42,.85,neb)*(.22+.3*neb2)*(.5+B1.z*.6)*smoothstep(.02,.3,r)*smoothstep(1.3,.3,r);
+ for(int L=0;L<5;L++){
+  if(Q<.5&&L==3)break;
+  if(Q<1.5&&L==4)break;
+  float fl=float(L);
+  float N=34.+fl*26.;
+  float u=a/6.2832*N,v=w*(.42+fl*.2)+T*(1.2+fl*.75)*sp;
+  vec2 id=vec2(floor(u),floor(v));
+  vec4 h=hs(vec2(mod(id.x,N)+fl*41.,mod(id.y,256.)));
+  vec2 f=vec2(fract(u),fract(v))-.5;
+  float dx=(f.x-(h.y-.5)*.7)*6.2832/N*r;
+  float wd=.0016+.0045*r*(.5+h.z);
+  float line=exp(-dx*dx/(wd*wd));
+  float body=smoothstep(.5,-.42,f.y)*smoothstep(-.5,-.44,f.y);
+  float head=exp(-(f.y+.4)*(f.y+.4)*90.);
+  float on=step(.8-fl*.02,h.x)*smoothstep(.03+fl*.012,.22+fl*.03,r);
+  vec3 sc=mix(ramp(.42+h.z*.5),P3,.12+.45*head);
+  if(h.w>.6)sc=mix(sc,hueTurn(P2,1.2+h.z*3.)*1.1,.7);
+  col+=sc*on*line*(body*(.28+h.w*.5)+head*1.2)*(.8+B1.w*.9+B2.z*.7);
+ }
+ // faint rings of light going by, like the ribs of a tunnel
+ float gate=pow(.5+.5*sin(6.2832*(w*.26+T*.55*sp)),40.);
+ col+=mix(P1,P2,.6)*gate*smoothstep(.06,.5,r)*(.05+B1.x*.22+B3.y*.2);
+ float rr=KT*1.5;float sh=(r-rr)/(.012+rr*.04);
+ col+=mix(P2,P3,.5)*exp(-sh*sh)*exp(-KT*2.6)*X1.w*.7;
+ col+=mix(P2,P3,.5)*exp(-r*r*1400.)*(.8+B2.x*.6);
+ col+=mix(P1,P2,.6)*exp(-r*7.)*(.34+B2.w*.3+B1.x*.25);
+ return col*(1.-.25*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return uv*(.008+B2.x*.012+B2.w*.008);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return max(c,fade8(h,.74+B2.w*.1));}` },
+    // ---------------------------------------------------------------- LIGHT TUNNEL
+    { id: 'gates', set: 'hyper', cost: 1, name: 'Light Tunnel', tag: 'A corridor of light gates at full speed',
+      aff: { bass: .3, bright: .3, drive: .6, tempo: .5, calm: -.3, regular: .8, vocal: -.2 }, pals: ['neon', 'midnight', 'ultraviolet', 'sunset', 'acid', 'chrome'],
+      src: HYP + `
+vec3 world(vec2 uv){
+ float NS=SEED<.34?6.:SEED<.67?8.:4.;
+ float seg=6.2832/NS,hw=1.1*tan(seg*.5);
+ float Z=T*6.+B4.x*.4;
+ vec3 ro,rd;cam(uv,Z,.85,1.-B2.x*.09,ro,rd);
+ float steps=Q<.5?18.:Q<1.5?26.:34.;
+ float t=0.,d=1.,pa=0.,haze=0.,tw=.035*sin(SEED*40.);vec3 p=ro;vec2 q=vec2(0.);
+ for(int i=0;i<34;i++){
+  if(float(i)>=steps)break;
+  p=ro+rd*t;q=rot(p.z*tw)*(p.xy-pth(p.z)*.85);
+  float aa=atan(q.y,q.x)+seg*.5;
+  pa=mod(aa,seg)-seg*.5;
+  d=1.1-length(q)*cos(pa);
+  if(d<.003+.003*t||t>42.)break;
+  // light hanging in the air at each gate
+  haze+=exp(-abs(fract(p.z*.5)-.5)*9.)*d*exp(-t*.07);
+  t+=d*.92;
+ }
+ float fi=floor((atan(q.y,q.x)+seg*.5)/seg);
+ float fx=length(q)*sin(pa);
+ float zc=p.z*.5,fz=fract(zc)-.5,id=floor(zc);
+ float row=7.+floor(SEED*90.);
+ vec4 h=hs(vec2(mod(id,256.),row));
+ vec4 hf=hs(vec2(mod(fi+NS,NS)+3.,row+1.));
+ float chase=pow(.5+.5*sin(id*.8-T*5.),3.);
+ float kz=p.z-Z-KT*22.;float pulse=exp(-kz*kz*.35)*exp(-KT*1.6)*X1.w;
+ float lit=.3+.7*chase+pulse*1.2+B2.x*.4;
+ vec3 rc=hueTurn(ramp(.45+.55*h.x),(h.y-.5)*1.5);
+ if(h.z>.74)rc=mix(rc,irid(h.y+B4.y)*mix(P2,vec3(1.),.25),.6);
+ vec2 nq=rot(-p.z*tw)*(-vec2(cos(fi*seg),sin(fi*seg)));
+ float face=clamp(dot(vec3(nq,0.),-rd),0.,1.),graze=pow(1.-face,1.5);
+ float bar=exp(-abs(fz)*90.);
+ float glow=exp(-abs(fz)*7.);
+ float sheen=exp(-abs(fz)*2.2);
+ float edge=exp(-(hw-abs(fx))*26.);
+ float gx=abs(fract(fx/hw*2.)-.5),gz=abs(fract(zc*4.)-.5);
+ float grid=Q>.5?smoothstep(.46,.5,max(gx,gz)):0.;
+ float pan=.75+.25*hs(vec2(floor(fx/hw*2.+8.)+fi*5.,mod(floor(zc*4.),256.))).x;
+ vec3 c=(P0*.4+P1*.06)*pan;
+ c+=rc*glow*.3*lit;
+ c+=rc*sheen*graze*.4*lit*pan;
+ c+=mix(rc,P3,.35)*bar*(1.+lit);
+ c+=mix(P2,P3,.3)*edge*(.35+.35*chase+B1.w*.5+B2.z*.4);
+ // strips of light running along some of the walls
+ float dash=smoothstep(.0,.06,fract(zc*.5-T*1.6+hf.y)-.45)*step(.5,hf.x);
+ c+=mix(P2,P3,.5)*exp(-abs(fx)*46.)*dash*(.45+B1.z*.7+B2.z*.5);
+ c-=P1*grid*.03;c=max(c,0.);
+ c+=P1*grid*.1*glow*3.;
+ float fg=exp(-t*.055);
+ vec3 deep=mix(P0,P1,.7)*.4+mix(P1,P2,.5)*(B1.x*.1+B3.y*.2);
+ c=c*fg+deep*(1.-fg);
+ c+=mix(P1,P2,.55)*haze*(.2+.3*chase+B1.x*.25+B2.x*.2);
+ float far=smoothstep(22.,42.,t);
+ c+=mix(P2,P3,.5)*far*far*(.5+B2.x*.25+B2.w*.2);
+ return c*(1.-.26*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return uv*(.003+B2.x*.007);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,max(c,fade8(h,.88)),.28);}` },
+    // ---------------------------------------------------------------- PLASMA CONDUIT
+    { id: 'conduit', set: 'hyper', cost: 2, name: 'Plasma Conduit', tag: 'Veils of glowing gas wrapped round the route',
+      aff: { bass: .5, bright: .1, drive: -.1, tempo: -.3, calm: .7, regular: -.2, vocal: .6 }, pals: ['aurora', 'rosegold', 'ultraviolet', 'abyss', 'sunset', 'magma'],
+      src: HYP + `
+vec3 world(vec2 uv){
+ float Z=T*3.2+B4.x*.3;
+ vec3 ro,rd;cam(uv,Z,1.,1.-B2.x*.08,ro,rd);
+ float per=Q<.5?9.:Q<1.5?11.:13.;
+ float t=0.;vec3 acc=vec3(0.);float tr=1.;
+ // three veils, one inside the other: the ray goes through the inner ones to reach the outer
+ for(int k=0;k<3;k++){
+  float fk=float(k);
+  if(Q<.5&&k==0)continue;
+  float R=.62+fk*.34+B1.x*.05*(fk+1.);
+  float d=1.;vec3 p=ro;vec2 q=vec2(0.);
+  for(int i=0;i<13;i++){
+   if(float(i)>=per)break;
+   p=ro+rd*t;q=p.xy-pth(p.z);
+   d=R+.07*sin(p.z*(.8+fk*.3)+T*.4+fk*2.)-length(q);
+   if(d<.004+.004*t||t>26.)break;
+   t+=d*.95;
+  }
+  if(t>26.)break;
+  float th=atan(q.y,q.x)+p.z*(.16+fk*.07)*(fk==1.?-1.:1.)+X1.y+fk*2.1;
+  vec2 w=vec2(cos(th),sin(th));
+  float zz=p.z+fk*13.;
+  float n=n1(w*(1.3+fk*.5)+vec2(zz*.42,-zz*.3)+T*.05);
+  float m=n1(w*(3.+fk)+vec2(-zz*.9+n*1.8,zz*.5)-T*.09);
+  float veil=smoothstep(.42,.7,n*.6+m*.4);
+  float fil=pow(1.-abs(2.*m-1.),8.)*smoothstep(.3,.6,n);
+  float fine=Q>.5?pow(1.-abs(2.*n1(w*9.+vec2(zz*1.7,-zz*1.1+m*2.))-1.),10.)*veil:0.;
+  vec3 ec=ramp(.2+.6*n+.16*sin(zz*.31+SEED*6.+fk));
+  ec=mix(ec,irid(m*1.2+zz*.04+B4.y+fk*.3)*mix(P2,vec3(1.),.2),.3);
+  float fo=exp(-t*.11);
+  float al=(fk>1.5?.55+.45*veil:veil*.85);
+  vec3 lc=ec*(.12+.9*veil)*(.7+B1.z*.6+B3.w*.4);
+  lc+=mix(P2,P3,.6)*fil*(.5+B2.y*1.8+B1.w*.8);
+  lc+=P3*fine*(.2+B2.z*.6);
+  acc+=tr*fo*lc*(fk>1.5?.6:1.);
+  tr*=1.-al*fo;
+  t+=.06;
+ }
+ vec2 fwd=rd.xy/max(rd.z,.2);
+ vec3 bgc=P0*.5+mix(P2,P3,.5)*exp(-dot(fwd,fwd)*11.)*(.6+B2.x*.4+B2.w*.3)+P1*exp(-dot(fwd,fwd)*1.8)*.26;
+ vec3 c=acc+bgc*tr;
+ return c*(1.-.26*dot(uv,uv));
+}
+vec2 flow(vec2 uv){return uv*(.0035+B2.x*.006);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,h,.34);}` },
+    // ---------------------------------------------------------------- EVENT HORIZON
+    { id: 'horizon', set: 'hyper', cost: 1, name: 'Event Horizon', tag: 'Falling forever into a spiral of light',
+      aff: { bass: .6, bright: -.3, drive: .1, tempo: -.2, calm: .4, regular: .2, vocal: .3 }, pals: ['magma', 'sunset', 'ultraviolet', 'rosegold', 'abyss', 'acid'],
+      src: HYP + `
+vec3 world(vec2 uv){
+ float arms=SEED<.4?2.:SEED<.75?3.:4.;
+ vec2 c=uv-vec2(sin(T*.09),cos(T*.073+1.))*.07;
+ c=rot(X1.x*.4+X1.z)*c;
+ float r=length(c)+1e-4,a=atan(c.y,c.x),lr=log(r);
+ vec2 e=vec2(cos(a),sin(a));
+ float t=T*.5;
+ float dp=lr*1.15+t*1.25+B4.x*.1;
+ float n=fbm(e*(1.15+.25*sin(lr*1.3+t*.2))+vec2(dp*1.2,-dp*.75));
+ float n3=n1(e*3.1+vec2(-dp*2.3,dp*1.4));
+ float spc=a*arms/6.2832+lr*(1.25+.2*sin(t*.13))-t*.3;
+ float band=pow(.5+.5*sin(6.2832*(spc+n*.85)),2.2);
+ float fine=pow(.5+.5*sin(6.2832*(spc*3.+n*1.8+n3*.6+dp*.4)),5.);
+ float rh=.105+B1.x*.02+B4.w*.012;
+ float heat=exp(-(r-rh)*3.);
+ // cool at the rim of the disc, hot where it falls in
+ vec3 dc=ramp(.12+.5*n+.38*heat);
+ dc=mix(dc,hueTurn(dc,1.3),(1.-heat)*.5*n3);
+ vec3 col=dc*(.12+.85*band*(.4+n));
+ col+=mix(P2,P3,.3+.5*heat)*fine*band*(.2+B1.w*.5+B2.z*.5);
+ col+=irid(spc*.5+n+B4.y)*P2*fine*(1.-band)*.16;
+ col*=.35+1.6*heat*(.8+B1.x*.5);
+ // sparks caught in the spiral
+ if(Q>.5){
+  float K=6.*arms;vec2 g=vec2(spc*6.,dp*2.2);vec2 id=floor(g);vec4 h=hs(vec2(mod(id.x,K)+11.,mod(id.y,256.)));
+  vec2 f=fract(g)-.5-(h.yz-.5)*.6;
+  col+=mix(P2,P3,.7)*step(.55,h.x)*exp(-dot(f,f)*(160.+h.w*500.))*(.6+B1.w*1.2+B2.z)*smoothstep(rh+.05,.3,r);
+ }
+ float hole=smoothstep(rh,rh+.035,r);
+ float rg=(r-rh-.03)/.016;
+ float kr=KT*.9+rh;float ks=(r-kr)/(.015+KT*.05);
+ col*=hole;
+ col+=mix(P2,P3,.65)*exp(-rg*rg)*(.75+B1.x*.5+B2.x*.5)*(.7+.3*sin(a*arms+t*2.+n*6.));
+ col+=mix(P2,P3,.4)*exp(-ks*ks)*exp(-KT*2.2)*X1.w*.5*hole;
+ return col*(1.-.24*dot(uv,uv));
+}
+vec2 flow(vec2 uv){float r=length(uv)+1e-3;return (uv*(.003+B2.x*.006)+vec2(-uv.y,uv.x)*.0035)*smoothstep(.08,.3,r);}
+vec3 blendFb(vec3 c,vec3 h,vec2 uv){return mix(c,max(c,fade8(h,.9)),.36);}` }
   ];
 
   // Particles: every point's position is computed on the GPU from four random numbers and the music.
@@ -702,18 +979,25 @@ void main(){
   var PAL_ORDER = ['abyss', 'neon', 'ultraviolet', 'magma', 'aurora', 'rosegold', 'acid', 'midnight', 'sunset', 'chrome'];
   var PLAY_V = [10, 30, 60], PLAY_C = [10, 20, 30];
   var S = null, presets = [], play = null;
+  // Two experiences share this engine, each with its own worlds, settings, saved looks and Play All:
+  // Liquid Dreams X, and Hyperspace (the endless flight through wormholes and light tunnels).
+  var MODES = { ldx: { set: 'ldx', key: 'ldx', title: 'Liquid Dreams X', world: 'mercury' }, hyper: { set: 'hyper', key: 'hsx', title: 'Hyperspace', world: 'wormhole' } };
+  var MODE = MODES.ldx;
+  function worldsOf(m) { return ALL_WORLDS.filter(function (w) { return (w.set || 'ldx') === m.set; }); }
+  var WORLDS = worldsOf(MODE);
   function worldIndex(id) { for (var i = 0; i < WORLDS.length; i++) if (WORLDS[i].id === id) return i; return -1; }
   function normalize(v) {
     var src = v && typeof v === 'object' ? v : {}, n = Object.assign({}, DEFAULTS);
     Object.keys(DEFAULTS).forEach(function (k) { if (k in src && k !== 'v') n[k] = src[k]; });
-    if (worldIndex(n.world) < 0) n.world = DEFAULTS.world;
+    if (worldIndex(n.world) < 0) n.world = MODE.world;
     if (n.color !== 'auto' && !PALETTES[n.color]) n.color = 'auto';
     n.auto = n.auto !== false; n.lowMotion = n.lowMotion === true; n.touch = n.touch !== false;
     Object.keys(RANGES).forEach(function (k) { var x = Number(n[k]), r = RANGES[k]; n[k] = Math.max(r[0], Math.min(r[1], isFinite(x) ? x : DEFAULTS[k])); });
     n.v = 1; return n;
   }
   function loadSettings() {
-    var saved = readJson('ldx.settings', null);
+    var saved = readJson(MODE.key + '.settings', null);
+    if (!saved && MODE.key !== 'ldx') saved = {};
     if (!saved) {
       // First time here on a box that had the original Liquid Dreams: start from the look tuned there (sliders,
       // Low motion, touch on/off, and the scene if it is one of the five that moved here). Its old saved
@@ -722,13 +1006,13 @@ void main(){
       if (old && typeof old === 'object') { ['speed', 'movement', 'audio', 'bass', 'colorSpeed', 'brightness', 'detail', 'complexity', 'lowMotion', 'touch'].forEach(function (k) { if (k in old) saved[k] = old[k]; }); if (worldIndex(old.env) >= 0) saved.world = old.env; }
     }
     S = normalize(saved);
-    presets = readJson('ldx.presets', []); if (!Array.isArray(presets)) presets = [];
+    presets = readJson(MODE.key + '.presets', []); if (!Array.isArray(presets)) presets = [];
     presets = presets.filter(function (q) { return q && typeof q === 'object'; }).map(function (q) { return { name: String(q.name || 'Saved look'), settings: normalize(q.settings) }; });
-    var pl = readJson('ldx.playAll', null) || {}, vis = pl.visual || {}, col = pl.color || {};
+    var pl = readJson(MODE.key + '.playAll', null) || {}, vis = pl.visual || {}, col = pl.color || {};
     play = { visual: { on: vis.on === true, secs: PLAY_V.indexOf(+vis.secs) >= 0 ? +vis.secs : 30, due: 0 }, color: { on: col.on === true, secs: PLAY_C.indexOf(+col.secs) >= 0 ? +col.secs : 20, due: 0 } };
   }
-  function saveSettings() { setPref('ldx.settings', JSON.stringify(S)); }
-  function savePlay() { setPref('ldx.playAll', JSON.stringify({ visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } })); }
+  function saveSettings() { setPref(MODE.key + '.settings', JSON.stringify(S)); }
+  function savePlay() { setPref(MODE.key + '.playAll', JSON.stringify({ visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } })); }
   function low() { return S.lowMotion; }
 
   // ==================================================================
@@ -987,7 +1271,7 @@ void main(){
   var D = null;
   function newDirector() {
     return { world: 0, prevWorld: -1, since: 0, xf: 1, xfDur: 3200, maxDwell: 90000, pending: null, pendingAt: 0,
-      pal: 'abyss', palC: null, T: 40 + Math.random() * 200, journey: Math.random(), seed: Math.random(), song: '', songSeed: 1, songAt: 0, songPoll: 0, songPick: 0,
+      pal: 'abyss', palC: null, T: 40 + Math.random() * 200, tBase: 0, journey: Math.random(), seed: Math.random(), song: '', songSeed: 1, songAt: 0, songPoll: 0, songPick: 0,
       rnd: rng((Date.now() ^ 0x9e3779b9) >>> 0), bolts: [0, 0, 0, 0], boltA: [0, 2, 4, 5], sym: 6, symT: 6, spin: 0, spinDir: 1, spinE: 1, twist: 0, kickRot: 0,
       sha: 0, shb: 0, morph: 1, morphAt: 0, wave: null, grav: { x: 0, y: 0, held: false, s: 0, v: 0 }, hue: 0, hueT: 0, compileAt: 0, compileNext: 0, benchmark: null };
   }
@@ -1023,7 +1307,7 @@ void main(){
     if (i === D.world && D.benchmark) return true;
     if (G && D.since && !D.benchmark) govSave();
     D.prevWorld = D.world; D.world = i; D.since = now; D.xf = instant ? 1 : 0; D.xfDur = (dur || 3200) * (low() ? 1.6 : 1);
-    D.seed = D.rnd(); D.maxDwell = (mu.live ? 70000 : 60000) + D.rnd() * 40000;
+    D.seed = D.rnd(); D.tBase = D.T; D.maxDwell = (mu.live ? 70000 : 60000) + D.rnd() * 40000;
     if (!D.wave) D.pal = S.color === 'auto' ? pickPalette(i, D.pal) : S.color;
     if (!D.palC) D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
     var pt = WORLDS[i].particles;
@@ -1107,7 +1391,7 @@ void main(){
   function setWorldUniforms(P, now, w, h) {
     var L = LEVELS[G.level], c = D.palC, pl = P.p;
     gl.uniform2f(U(P, 'R'), w, h); gl.uniform2f(U(P, 'KP'), mu.kp[0], mu.kp[1]);
-    gl.uniform1f(U(P, 'T'), D.T); gl.uniform1f(U(P, 'TR'), (now / 1000) % 3600); gl.uniform1f(U(P, 'Q'), S.complexity < .6 ? Math.max(0, L.q - 1) : L.q);
+    gl.uniform1f(U(P, 'T'), WORLDS[D.world].set === 'hyper' ? D.T - D.tBase + 20 + D.seed * 400 : D.T); gl.uniform1f(U(P, 'TR'), (now / 1000) % 3600); gl.uniform1f(U(P, 'Q'), S.complexity < .6 ? Math.max(0, L.q - 1) : L.q);
     gl.uniform1f(U(P, 'XF'), D.xf); gl.uniform1f(U(P, 'KT'), Math.min(9, (now - mu.kickAt) / 1000));
     gl.uniform1f(U(P, 'EV'), sat((now - D.since) / 60000 * (.5 + .5 * S.complexity))); gl.uniform1f(U(P, 'SEED'), D.seed);
     // sensitivity, bass response and fine detail shape what the picture hears; Low motion softens it
@@ -1120,6 +1404,7 @@ void main(){
     var bz = lo ? .3 : re;
     if (id === 'plasma') { gl.uniform4f(U(P, 'X1'), m1(1.2, D.bolts[0] * bz), m1(1.2, D.bolts[1] * bz), m1(1.2, D.bolts[2] * bz), m1(1.2, D.bolts[3] * bz)); gl.uniform4f(U(P, 'X2'), D.boltA[0], D.boltA[1], D.boltA[2], D.boltA[3]); }
     else if (id === 'hypnos') gl.uniform4f(U(P, 'X1'), D.sym, D.spin, D.twist, D.spinE);
+    else if (WORLDS[D.world].set === 'hyper') gl.uniform4f(U(P, 'X1'), D.spin, D.twist, D.kickRot, mu.kickStr);   // roll, slow twist, kick nudge, kick strength
     else gl.uniform4f(U(P, 'X1'), id === 'fractal' ? D.kickRot : mu.kickStr, 0, 0, 0);
     gl.uniform3f(U(P, 'TP'), D.grav.x, D.grav.y, 0); gl.uniform1f(U(P, 'GS'), D.grav.s); gl.uniform1f(U(P, 'MV'), S.movement * (lo ? .45 : 1));
     var wv = D.wave, o = wv ? wv.from : c;
@@ -1252,16 +1537,16 @@ void main(){
     ui = document.createElement('div'); ui.className = 'ld-ui ldx-ui';
     ui.innerHTML =
       '<div class="ld-toast" aria-live="polite"></div><div class="ldx-stats"></div>' +
-      '<nav class="ld-dock" aria-label="Liquid Dreams X">' +
-      '<button class="ld-exit" type="button" data-action="exit" aria-label="Exit Liquid Dreams X">' + ICONS.exit + '<span>Exit</span></button>' +
+      '<nav class="ld-dock" aria-label="' + MODE.title + '">' +
+      '<button class="ld-exit" type="button" data-action="exit" aria-label="Exit ' + MODE.title + '">' + ICONS.exit + '<span>Exit</span></button>' +
       '<div class="ld-dock-mid">' +
       '<button class="ld-next" type="button" data-action="next" aria-label="Next world"><span class="ld-k">World</span><b data-envname></b>' + ICONS.next + '</button>' +
       '<button class="ld-shift" type="button" data-action="shift" aria-label="Color Shift: next palette"><i class="ld-shift-sw" data-shiftsw></i><span class="ld-k">Color Shift</span><b data-palname></b></button>' +
       '</div>' +
-      '<button class="ld-ctl" type="button" data-action="controls" aria-label="Show Liquid Dreams X controls">' + ICONS.controls + '<span>Controls</span></button>' +
+      '<button class="ld-ctl" type="button" data-action="controls" aria-label="Show ' + MODE.title + ' controls">' + ICONS.controls + '<span>Controls</span></button>' +
       '</nav>' +
-      '<section class="ld-panel ld-hidden" aria-label="Liquid Dreams X controls">' +
-      '<header><div><b>Liquid Dreams X</b><small data-now></small></div><button class="ld-x" type="button" data-action="close" aria-label="Close controls">×</button></header>' +
+      '<section class="ld-panel ld-hidden" aria-label="' + MODE.title + ' controls">' +
+      '<header><div><b>' + MODE.title + '</b><small data-now></small></div><button class="ld-x" type="button" data-action="close" aria-label="Close controls">×</button></header>' +
       '<div class="ld-title">World</div><div class="ld-envs">' + WORLDS.map(function (w) {
         return '<button type="button" data-env="' + w.id + '"><span class="ld-sw" style="background:' + swatch(w.pals[0]) + '"></span><b>' + w.name + '</b><small>' + w.tag + '</small></button>';
       }).join('') + '</div>' +
@@ -1354,7 +1639,7 @@ void main(){
     if (d.play) { var pk = d.play; play[pk].on = !play[pk].on; play[pk].due = 0; savePlay(); syncUi(); showToast(pk === 'visual' ? 'Visual Play All' : 'Colour Play All', play[pk].on ? 'On · every ' + (play[pk].secs < 60 ? play[pk].secs + ' seconds' : '1 minute') : 'Off'); return; }
     if (d.playSecs) { var parts = d.playSecs.split(':'); play[parts[0]].secs = +parts[1]; play[parts[0]].due = 0; savePlay(); syncUi(); return; }
     if (d.load !== undefined) { var q = presets[+d.load]; if (q) { applySettings(q.settings); showToast(q.name, 'Saved look'); } return; }
-    if (d.delete !== undefined) { presets.splice(+d.delete, 1); setPref('ldx.presets', JSON.stringify(presets)); presetList(); return; }
+    if (d.delete !== undefined) { presets.splice(+d.delete, 1); setPref(MODE.key + '.presets', JSON.stringify(presets)); presetList(); return; }
     switch (d.action) {
       case 'next': nextWorld(); break;
       case 'shift': colorShift(false); break;
@@ -1370,7 +1655,7 @@ void main(){
       case 'reset': applySettings({ world: S.world }); showToast('Defaults', 'Settings restored'); break;
       case 'save':
         var name = (ui.querySelector('[data-name]').value || '').trim();
-        if (name) { presets.unshift({ name: name, settings: Object.assign({}, S, { color: S.color === 'auto' ? D.pal : S.color }) }); presets = presets.slice(0, 12); setPref('ldx.presets', JSON.stringify(presets)); ui.querySelector('[data-name]').value = ''; presetList(); showToast(name, 'Look saved'); }
+        if (name) { presets.unshift({ name: name, settings: Object.assign({}, S, { color: S.color === 'auto' ? D.pal : S.color }) }); presets = presets.slice(0, 12); setPref(MODE.key + '.presets', JSON.stringify(presets)); ui.querySelector('[data-name]').value = ''; presetList(); showToast(name, 'Look saved'); }
         break;
     }
   }
@@ -1379,7 +1664,7 @@ void main(){
   function paintStats() {
     if (!ui || !statsOn) return;
     var st = govStats(), L = LEVELS[G.level], lines = [];
-    lines.push('LIQUID DREAMS X  ' + WORLDS[D.world].name);
+    lines.push(MODE.title.toUpperCase() + '  ' + WORLDS[D.world].name);
     lines.push('fps ' + st.fps.toFixed(1) + '   slowest 1% ' + st.low1.toFixed(1) + '   missed ' + G.dropped);
     lines.push('pace ' + (G.mode === 'full' ? 'every refresh' : 'half rate') + ' (refresh ' + (1000 / G.vs).toFixed(0) + ' Hz)   level ' + G.level + '/' + caps.maxLevel + '  auto: ' + (G.source || '') + (G.thermalCap ? '   HEAT LIMIT' : ''));
     lines.push('picture ' + sceneW + 'x' + sceneH + ' -> screen ' + cv.width + 'x' + cv.height + '   detail ' + L.q + '   glow ' + (L.bloom ? 'on' : 'off'));
@@ -1484,8 +1769,11 @@ void main(){
   }
   LDX.errors = [];
   LDX.worlds = WORLDS.map(function (w) { return { id: w.id, name: w.name, tag: w.tag }; });
+  LDX.hyperWorlds = worldsOf(MODES.hyper).map(function (w) { return { id: w.id, name: w.name, tag: w.tag }; });
+  LDX.mode = 'ldx';
   LDX.start = function (h) {
     if (alive) LDX.stop();
+    MODE = MODES[h && h.mode === 'hyper' ? 'hyper' : 'ldx']; WORLDS = worldsOf(MODE); LDX.mode = MODE.set;
     host = h || {}; layer = host.layer || document.getElementById('xp'); A = host.A || null; MU = host.music || (window.NXV && window.NXV.musicTick ? window.NXV : null);
     LDX.errors = []; firstShown = false; frames = 0;
     cv = document.createElement('canvas');
@@ -1503,7 +1791,7 @@ void main(){
     tap();
     var wi = Math.max(0, worldIndex(S.world));
     var now = performance.now();
-    D.world = wi; D.since = now; D.pal = S.color === 'auto' ? pickPalette(wi, '') : S.color; D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
+    D.world = wi; D.since = now; D.tBase = D.T; D.pal = S.color === 'auto' ? pickPalette(wi, '') : S.color; D.palC = PALETTES[D.pal].c.map(function (c) { return c.slice(); });
     var pt = WORLDS[wi].particles; if (pt) { D.sha = D.shb = pt.shape < 0 ? 0 : pt.shape; }
     govLoad(WORLDS[wi].id); sizeScene(); worldProg(wi);
     // the dock, panel and toast styles in style.css are scoped to this class
@@ -1536,7 +1824,7 @@ void main(){
   LDX.debug = function () {
     if (!alive) return { alive: false };
     var st = govStats();
-    return { alive: true, world: WORLDS[D.world].id, prevWorld: D.prevWorld >= 0 ? WORLDS[D.prevWorld].id : null, xf: D.xf, palette: D.pal, auto: S.auto, frames: frames, settings: JSON.parse(JSON.stringify(S)), play: { visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } }, presets: presets.length,
+    return { alive: true, mode: MODE.set, world: WORLDS[D.world].id, prevWorld: D.prevWorld >= 0 ? WORLDS[D.prevWorld].id : null, xf: D.xf, palette: D.pal, auto: S.auto, frames: frames, settings: JSON.parse(JSON.stringify(S)), play: { visual: { on: play.visual.on, secs: play.visual.secs }, color: { on: play.color.on, secs: play.color.secs } }, presets: presets.length,
       touch: { wave: D.wave ? { r: D.wave.r, key: D.wave.key } : null, gravity: D.grav.s, held: D.grav.held, hue: D.hue }, panelOpen: !!(panel && !panel.classList.contains('ld-hidden')), clean: clean, song: D.song,
       perf: { fps: st.fps, low1: st.low1, mode: G.mode, level: G.level, source: G.source, guess: gpuGuess(), scene: [sceneW, sceneH], canvas: [cv.width, cv.height], dropped: G.dropped, refreshHz: 1000 / G.vs, thermal: G.thermal, thermalCap: G.thermalCap, changes: G.changes, bloom: bloomOn },
       gl: glInfo, caps: { maxCanvas: caps.maxCanvas, particles: caps.particles, memGb: caps.memGb },

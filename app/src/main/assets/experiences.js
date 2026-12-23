@@ -149,7 +149,7 @@
   function resetAtmosphere(name) {
     // The five Visuals carry their own complete lighting, so no overlay is drawn over them.
     if (isVisual(name)) { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
-    if (name === 'nightdrive' || name === 'liquidx' || name === 'clockface') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
+    if (name === 'nightdrive' || name === 'liquidx' || name === 'hyperspace') { atmosphereProfile = null; atmosphereParticles = []; if (atmosphereCtx) atmosphereCtx.clearRect(0, 0, atmosphereCanvas.width, atmosphereCanvas.height); return; }
     atmosphereProfile = ATMOSPHERE_PROFILES[atmosphereFamily(name)]; atmosphereLast = 0;
     ensureAtmosphere();
     var seed = 271 + String(name).split('').reduce(function (n, c) { return (n * 33 + c.charCodeAt(0)) >>> 0; }, 0), count = HIGH_MEMORY_DEVICE ? 88 : 30;
@@ -2746,16 +2746,20 @@ void main(){
 
   // LIQUID DREAMS X: its engine is in liquidx.js with its own canvas, loaded the first time it is opened.
   // It replaced the original Liquid Dreams, whose five kept scenes now live there as worlds.
-  function liquidX() {
+  function liquidX(mode) {
+    var me = mode === 'hyper' ? 'hyperspace' : 'liquidx', title = mode === 'hyper' ? 'Hyperspace' : 'Liquid Dreams X';
     function begin() {
-      if (running !== 'liquidx' || !window.LDX || LDX.running()) return;
-      if (!LDX.start({ layer: layer, A: A, pref: N.pref, music: window.NXV })) { text('xpMid', 'Liquid Dreams X needs WebGL graphics'); return; }
+      if (running !== me || !window.LDX || LDX.running()) return;
+      if (!LDX.start({ layer: layer, A: A, pref: N.pref, music: window.NXV, mode: mode || 'ldx' })) { text('xpMid', title + ' needs WebGL graphics'); return; }
       cv.style.visibility = 'hidden';
       XP.cleanupCurrent = function () { try { LDX.stop(); } catch (e) {} cv.style.visibility = ''; };
     }
     if (window.LDX) return begin();
     var sc = document.createElement('script'); sc.src = 'liquidx.js'; sc.onload = begin; document.body.appendChild(sc);
   }
+  // HYPERSPACE: an endless flight through tunnels of light. It runs on the Liquid Dreams X engine
+  // (same renderer, glow, music analysis and automatic tuning) with its own worlds, settings and saved looks.
+  function hyperspace() { liquidX('hyper'); }
   function isVisual(name) { return !!(window.NXV && NXV.order.indexOf(name) >= 0); }
   var XP = window.XP = {
     redraw: glRedraw,
@@ -2771,7 +2775,7 @@ void main(){
     switchTo: function (name) { if (!isVisual(name)) return; NXV.snapshot(); XP.open(name); },
     open: function (name, opts) {
       if (name === 'liquiddreams') name = 'liquidx';   // the old name (saved layouts, voice) opens Liquid Dreams X
-      var known = isVisual(name) || ({ webcams: 1, clockface: 1, lyrics: 1, nightdrive: 1, liquidx: 1 })[name];
+      var known = isVisual(name) || ({ webcams: 1, lyrics: 1, nightdrive: 1, liquidx: 1, hyperspace: 1 })[name];
       if (!known) return false;
       XP.close(true);
       layer.classList.remove('hidden');
@@ -2787,7 +2791,7 @@ void main(){
       text('xpTop'); text('xpMid'); text('xpBottom');
       $('xpMid').style.color = '#fff'; $('xpMid').style.top = ''; $('xpMid').style.transform = '';
       if (isVisual(name)) { cv.style.visibility = 'hidden'; if (!NXV.start(name, opts)) { cv.style.visibility = ''; text('xpMid', 'This screen needs WebGL graphics for Visuals'); } return true; }
-      ({ webcams: webcams, clockface: clockface, lyrics: lyrics, nightdrive: nightDrive, liquidx: liquidX })[name]();
+      ({ webcams: webcams, lyrics: lyrics, nightdrive: nightDrive, liquidx: liquidX, hyperspace: hyperspace })[name]();
       return true;
     },
     close: function (quiet) {
@@ -3010,165 +3014,6 @@ void main(){
 
 
 
-
-  // ---------------- CLOCK: four faces, tap to change ----------------
-  // Drawn by the browser itself (text and vector shapes at the screen's own resolution), not on the
-  // low-resolution drawing canvas the old clock used, so every edge is sharp on any screen. Faces:
-  //   HORIZON      a large thin-weight time over a hairline that fills across each minute
-  //   CHRONOGRAPH  an analogue watch: brushed dial, applied indices, faceted hands, sweeping seconds
-  //   ORBIT        three fine rings (hours, minutes, seconds) round the time
-  //   EDITORIAL    the time in words, set like a magazine title
-  // The accent colour follows the time of day, the time is the corrected local time (not the box's own
-  // clock, which can be wrong), and the whole face drifts a few pixels each minute so nothing burns in
-  // when it runs as the screensaver.
-  function clockface() {
-    var STY = ['HORIZON', 'CHRONOGRAPH', 'ORBIT', 'EDITORIAL'], si = Math.max(0, STY.indexOf(N.pref ? N.pref('clockStyle') : ''));
-    var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    var NS = 'http://www.w3.org/2000/svg';
-    function save() { try { if (A) A.setPref('clockStyle', STY[si]); else localStorage.setItem('p_clockStyle', STY[si]); } catch (e) {} }
-    function nowParts() {
-      var off = parseInt(N.pref ? N.pref('utcoff') : '', 10), ms = Date.now(), d;
-      if (isNaN(off)) { d = new Date(ms); return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() + d.getMilliseconds() / 1000, dow: d.getDay(), day: d.getDate(), mon: d.getMonth() }; }
-      d = new Date(ms + off * 1000);
-      return { h: d.getUTCHours(), m: d.getUTCMinutes(), s: d.getUTCSeconds() + d.getUTCMilliseconds() / 1000, dow: d.getUTCDay(), day: d.getUTCDate(), mon: d.getUTCMonth() };
-    }
-    function wx() { var w = N.weather ? N.weather() : null; return w && w.temp !== undefined && w.temp !== null && w.temp !== '' ? { temp: w.temp + '°', desc: String(w.desc || '') } : null; }
-    function words(h, m) {
-      var n = ['twelve', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven'], r = Math.round(m / 5) * 5, hh = h % 12;
-      if (r === 60) { r = 0; hh = (hh + 1) % 12; }
-      var mins = { 0: '', 5: 'five past', 10: 'ten past', 15: 'quarter past', 20: 'twenty past', 25: 'twenty-five past', 30: 'half past', 35: 'twenty-five to', 40: 'twenty to', 45: 'quarter to', 50: 'ten to', 55: 'five to' }[r];
-      if (r > 30) hh = (hh + 1) % 12;
-      return { lead: r === 0 ? 'it\u2019s' : mins, hour: n[hh], tail: r === 0 ? 'o\u2019clock' : '' };
-    }
-    // the accent follows the day: amber at dawn, clear blue by day, rose at dusk, indigo at night
-    function accent(h) {
-      var K = [[0, 232], [5, 250], [7, 34], [10, 205], [16, 212], [19, 332], [21, 268], [24, 232]], i = 0;
-      while (i < K.length - 2 && h >= K[i + 1][0]) i++;
-      var a = K[i], b = K[i + 1], k = (h - a[0]) / (b[0] - a[0]), d = ((b[1] - a[1] + 540) % 360) - 180;
-      return (a[1] + d * k + 360) % 360;
-    }
-
-    // ---- the chronograph dial (vector) ----
-    function dialSvg() {
-      var s = '<svg class="nxc-dial" viewBox="0 0 400 400" aria-hidden="true"><defs>' +
-        '<linearGradient id="nxcBezel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6fa"/><stop offset=".28" stop-color="#8b93a3"/><stop offset=".5" stop-color="#e9edf3"/><stop offset=".74" stop-color="#5d6575"/><stop offset="1" stop-color="#c9cfda"/></linearGradient>' +
-        '<linearGradient id="nxcBezelIn" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#dfe4ec"/><stop offset=".5" stop-color="#4a5160"/><stop offset="1" stop-color="#aab1bf"/></linearGradient>' +
-        '<radialGradient id="nxcFace" cx=".36" cy=".3" r=".9"><stop offset="0" stop-color="#22304f"/><stop offset=".55" stop-color="#0d1426"/><stop offset="1" stop-color="#05070f"/></radialGradient>' +
-        '<linearGradient id="nxcIdx" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c3cad6"/><stop offset=".5" stop-color="#eef1f6"/><stop offset="1" stop-color="#8f97a6"/></linearGradient>' +
-        '</defs>' +
-        '<circle cx="200" cy="200" r="197" fill="url(#nxcBezel)"/><circle cx="200" cy="200" r="186" fill="url(#nxcBezelIn)"/><circle cx="200" cy="200" r="181" fill="#03050a"/>' +
-        '<circle cx="200" cy="200" r="179" fill="url(#nxcFace)"/>' +
-        '<circle cx="200" cy="200" r="120" fill="none" stroke="#fff" stroke-opacity=".045" stroke-width="1"/><circle cx="200" cy="200" r="64" fill="none" stroke="#fff" stroke-opacity=".04" stroke-width="1"/>';
-      for (var k = 0; k < 60; k++) {
-        var big = k % 5 === 0;
-        if (!big) s += '<line x1="200" y1="27" x2="200" y2="35" stroke="#dfe6f5" stroke-opacity=".5" stroke-width="1.1" transform="rotate(' + k * 6 + ' 200 200)"/>';
-        else if (k === 0) s += '<g transform="rotate(0 200 200)"><rect x="189.5" y="27" width="8" height="34" rx="1.5" fill="url(#nxcIdx)"/><rect x="202.5" y="27" width="8" height="34" rx="1.5" fill="url(#nxcIdx)"/></g>';
-        else if (k !== 15) s += '<rect x="196" y="27" width="8" height="' + (k % 15 === 0 ? 34 : 24) + '" rx="1.5" fill="url(#nxcIdx)" transform="rotate(' + k * 6 + ' 200 200)"/>';
-        if (big) s += '<circle cx="200" cy="20.5" r="1.9" class="nxc-lume" transform="rotate(' + k * 6 + ' 200 200)"/>';
-      }
-      s += '<text x="200" y="128" class="nxc-brand">NEXUS</text><text x="200" y="145" class="nxc-sub">AUTOMATIC</text>' +
-        '<rect x="318" y="186" width="44" height="28" rx="3" fill="#f3f5f9"/><rect x="318" y="186" width="44" height="28" rx="3" fill="none" stroke="#8f97a6" stroke-width="1.4"/><text x="340" y="207" class="nxc-date" data-c="dnum"></text>' +
-        '<text x="200" y="282" class="nxc-day" data-c="dow3"></text>' +
-        '</svg>';
-      // The hands are separate layers over the dial, turned with a CSS transform: the graphics chip just
-      // rotates a finished picture, so the dial (gradients, indices, lettering) is painted once and never
-      // again. Each hand is a pair of facets (a lit side and a shaded side) over a soft offset shadow.
-      function layer(key, inner) { return '<svg class="nxc-hand" viewBox="0 0 400 400" aria-hidden="true" data-c="' + key + '">' + inner + '</svg>'; }
-      s += layer('hh', '<polygon points="196,214 200,92 204,214 200,226" fill="#000" opacity=".4" transform="translate(3 5)"/><polygon points="200,226 193.5,200 200,92" fill="#f7f9fc"/><polygon points="200,226 206.5,200 200,92" fill="#aab2c0"/>') +
-        layer('mh', '<polygon points="197,216 200,44 203,216 200,230" fill="#000" opacity=".4" transform="translate(3 6)"/><polygon points="200,230 195,200 200,44" fill="#f7f9fc"/><polygon points="200,230 205,200 200,44" fill="#aab2c0"/>') +
-        layer('sh', '<line x1="200" y1="246" x2="200" y2="30" stroke="#000" stroke-opacity=".35" stroke-width="1.6" transform="translate(3 7)"/><line x1="200" y1="246" x2="200" y2="30" class="nxc-sec" stroke-width="1.6"/><rect x="197.2" y="218" width="5.6" height="28" rx="2.8" class="nxc-secfill"/><circle cx="200" cy="62" r="3.4" class="nxc-secfill"/>') +
-        '<svg class="nxc-cap" viewBox="0 0 400 400" aria-hidden="true"><defs><linearGradient id="nxcGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".13"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>' +
-        '<circle cx="200" cy="200" r="7" fill="#e9edf3"/><circle cx="200" cy="200" r="3" class="nxc-secfill"/><circle cx="200" cy="200" r="179" fill="url(#nxcGlass)"/></svg>';
-      return '<div class="nxc-dialbox">' + s + '</div>';
-    }
-    function ringSvg() {
-      var R = [[176, 3], [158, 5], [136, 8]], s = '<svg class="nxc-rings" viewBox="0 0 400 400" aria-hidden="true">', heads = '';
-      for (var k = 0; k < 60; k++) s += '<line x1="200" y1="6" x2="200" y2="' + (k % 5 === 0 ? 14 : 10) + '" stroke="#fff" stroke-opacity="' + (k % 5 === 0 ? .5 : .2) + '" stroke-width="1" transform="rotate(' + k * 6 + ' 200 200)"/>';
-      R.forEach(function (r, i) {
-        var c = (2 * Math.PI * r[0]).toFixed(2);
-        // the glow is a wider, fainter copy of the arc (a plain stroke: no blur filter to recompute)
-        s += '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="' + r[1] + '"/>' +
-          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + ' nxc-arcglow" stroke-width="' + (r[1] + 7) + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="glow' + i + '"/>' +
-          '<circle cx="200" cy="200" r="' + r[0] + '" fill="none" class="nxc-arc nxc-arc' + i + '" stroke-width="' + r[1] + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + c + '" transform="rotate(-90 200 200)" data-c="arc' + i + '" data-len="' + c + '"/>';
-        heads += '<svg class="nxc-hand" viewBox="0 0 400 400" aria-hidden="true" data-c="head' + i + '"><circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 6) + '" fill="#fff" opacity=".16"/><circle cx="200" cy="' + (200 - r[0]) + '" r="' + (r[1] * .5 + 2.2) + '" fill="#fff"/></svg>';
-      });
-      return s + '</svg>' + heads;
-    }
-
-    var root = document.createElement('div'); root.className = 'nx-clock'; root.setAttribute('role', 'img');
-    root.innerHTML =
-      '<div class="nxc-bg"><i></i><i></i><i></i></div><div class="nxc-vig"></div>' +
-      '<div class="nxc-stage">' +
-      '<section class="nxc-face nxc-horizon"><div class="nxc-time"><span data-c="hm"></span><sup data-c="ap"></sup></div>' +
-      '<div class="nxc-line" data-c="line"><i data-c="fill"></i><b data-c="dot"></b></div>' +
-      '<div class="nxc-meta"><span data-c="date"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx"></span></div></section>' +
-      '<section class="nxc-face nxc-chrono"><div class="nxc-col nxc-left"><div class="nxc-big" data-c="dow"></div><div class="nxc-small" data-c="date2"></div></div>' + dialSvg() +
-      '<div class="nxc-col nxc-right"><div class="nxc-big" data-c="temp"></div><div class="nxc-small" data-c="desc"></div></div></section>' +
-      '<section class="nxc-face nxc-orbit"><div class="nxc-ringbox">' + ringSvg() + '<div class="nxc-core"><div class="nxc-time"><span data-c="hm2"></span></div><div class="nxc-ap" data-c="ap2"></div></div></div>' +
-      '<div class="nxc-meta"><span data-c="date3"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx3"></span></div></section>' +
-      '<section class="nxc-face nxc-editorial"><div class="nxc-lead" data-c="lead"></div><div class="nxc-hour" data-c="hour"></div><div class="nxc-tail" data-c="tail"></div>' +
-      '<div class="nxc-meta"><span data-c="hm4"></span><span class="nxc-sep"></span><span data-c="date4"></span><span class="nxc-sep nxc-wsep"></span><span data-c="wx4"></span></div></section>' +
-      '</div><div class="nxc-hint" data-c="hint"></div>';
-    layer.appendChild(root); xpDom.push(root);
-    var el = {}; Array.prototype.forEach.call(root.querySelectorAll('[data-c]'), function (n) { el[n.getAttribute('data-c')] = n; });
-    var shown = {};
-    function put(k, v) { if (shown[k] !== v && el[k]) { shown[k] = v; el[k].textContent = v; } }
-    var hintTimer = 0;
-    function hint() {
-      put('hint', N.saver && N.saver() ? 'Tap to go back' : STY[si].charAt(0) + STY[si].slice(1).toLowerCase() + '  ·  tap for another face');
-      root.classList.add('nxc-hinting'); clearTimeout(hintTimer); hintTimer = later(function () { root.classList.remove('nxc-hinting'); }, 3200);
-    }
-    function face() { root.setAttribute('data-face', STY[si].toLowerCase()); arcAt = 0; hint(); }
-    layer.onclick = function (e) {
-      if (e.target.closest && e.target.closest('#xpClose,#xpNext')) return;
-      if (N.saver && N.saver()) { N.saverOff(); XP.close(); return; }
-      si = (si + 1) % STY.length; save(); face();
-    };
-    text('xpTop', ''); text('xpBottom', '');
-    face();
-
-    // What moves every frame is moved with CSS transforms only (hands, ring heads, the minute line and its
-    // dot): the graphics chip slides finished layers and nothing is repainted. The ring arcs do have to be
-    // repainted to grow, so they are redrawn five times a second, which the eye cannot tell from thirty.
-    var lastSec = -1, lastMin = -1, lineW = 0, arcAt = 0;
-    function rot(n, deg) { if (n) n.style.transform = 'rotate(' + deg.toFixed(2) + 'deg)'; }
-    function arc(i, frac) {
-      var a = el['arc' + i], g = el['glow' + i]; if (!a) return;
-      var off = (a.getAttribute('data-len') * (1 - Math.max(.0001, frac))).toFixed(2);
-      a.setAttribute('stroke-dashoffset', off); if (g) g.setAttribute('stroke-dashoffset', off);
-    }
-    loop(function (now) {
-      var t = nowParts(), st = STY[si], whole = Math.floor(t.s);
-      if (st === 'CHRONOGRAPH') { rot(el.sh, t.s * 6); rot(el.mh, (t.m + t.s / 60) * 6); rot(el.hh, ((t.h % 12) + t.m / 60 + t.s / 3600) * 30); }
-      else if (st === 'ORBIT') {
-        var fs = t.s / 60, fm = (t.m + t.s / 60) / 60, fh = ((t.h % 12) + t.m / 60) / 12;
-        rot(el.head0, fs * 360); rot(el.head1, fm * 360); rot(el.head2, fh * 360);
-        if (now - arcAt > 200 || now < arcAt) { arcAt = now; arc(0, fs); arc(1, fm); arc(2, fh); }
-      }
-      else if (st === 'HORIZON') {
-        var f = t.s / 60;
-        if (!lineW || whole !== lastSec) lineW = el.line ? el.line.clientWidth : 0;
-        if (el.fill) el.fill.style.transform = 'scaleX(' + f.toFixed(4) + ')'; if (el.dot) el.dot.style.transform = 'translate3d(' + (f * lineW).toFixed(1) + 'px,0,0)';
-      }
-      if (whole === lastSec) return; lastSec = whole;
-      // everything written is refreshed once a second, and only when it has changed
-      var h12 = t.h % 12 || 12, hm = h12 + ':' + (t.m < 10 ? '0' : '') + t.m, ap = t.h < 12 ? 'AM' : 'PM';
-      var date = DAYS[t.dow] + ', ' + MON[t.mon] + ' ' + t.day, w = wx(), wline = w ? w.temp + (w.desc ? '  ' + w.desc : '') : '';
-      put('hm', hm); put('ap', ap); put('hm2', hm); put('ap2', ap); put('hm4', hm + ' ' + ap);
-      put('date', date); put('date3', date); put('date4', date); put('wx', wline); put('wx3', wline); put('wx4', wline);
-      put('dow', DAYS[t.dow]); put('date2', MON[t.mon] + ' ' + t.day); put('temp', w ? w.temp : ''); put('desc', w ? w.desc : '');
-      put('dnum', String(t.day)); put('dow3', DAYS[t.dow].slice(0, 3).toUpperCase());
-      var wd = words(t.h, t.m); put('lead', wd.lead); put('hour', wd.hour); put('tail', wd.tail);
-      root.classList.toggle('nxc-nowx', !w);
-      if (t.m !== lastMin) {
-        lastMin = t.m;
-        root.style.setProperty('--nxc-h', accent(t.h + t.m / 60).toFixed(1));
-        // screensaver care: a slow wander of a few pixels, a new spot each minute
-        var k = t.h * 60 + t.m;
-        root.style.setProperty('--nxc-dx', (Math.sin(k * .7) * 10).toFixed(1) + 'px'); root.style.setProperty('--nxc-dy', (Math.cos(k * .53) * 7).toFixed(1) + 'px');
-      }
-    }, 30, 30);
-  }
 
   // ---------------- LIVE LYRICS: the words of the song that's playing, in time with the music ----------------
   function lyrics() {

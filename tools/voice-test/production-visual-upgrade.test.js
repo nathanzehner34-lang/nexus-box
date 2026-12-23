@@ -26,9 +26,9 @@ for (const world of ['ether','chrome','cosmic','chromatic','prismatic']) assert(
 for (const gone of ['deepflow','iridescence','organic']) assert(!ldx.includes("id: '" + gone + "'") && !xp.includes("id: '" + gone + "'"), gone + ' was deleted with the original');
 for (const setting of ['speed','movement','audio','bass','colorSpeed','brightness','detail','complexity']) assert(ldx.includes("slider('" + setting + "'"), setting + ' controller is present');
 for (const action of ['next','shift','controls','shuffle','lowmotion','clean','touch','save','reset','exit']) assert(ldx.includes("case '" + action + "'"), action + ' control is connected');
-assert(ldx.includes('ldx.settings') && ldx.includes('ldx.presets'), 'Liquid Dreams X settings and named looks persist');
+assert(ldx.includes("key: 'ldx'") && ldx.includes("MODE.key + '.settings'") && ldx.includes("MODE.key + '.presets'"), 'Liquid Dreams X settings and named looks persist');
 assert(xp.includes('function ndGovernor(') && xp.includes('}, 60, 20, gov);') && xp.includes('var ND_LEVELS = ['), 'Night Drive tunes its own sharpness and frame rate');
-assert(xp.includes("var STY = ['HORIZON', 'CHRONOGRAPH', 'ORBIT', 'EDITORIAL']") && xp.includes("root.className = 'nx-clock'"), 'the clock has its four vector faces');
+assert(!xp.includes('nx-clock') && xp.includes("function hyperspace() { liquidX('hyper'); }") && ldx.includes("set: 'hyper'"), 'the clock is gone and Hyperspace runs on the Liquid Dreams X engine');
 
 for (const mode of ['pulse','wave','vortex','chaos','ripple']) assert(party.includes("'" + mode + "'"), mode + ' Party mode remains available');
 assert(!party.includes("'chrome'") && !html.includes('data-mode="chrome"'), 'Liquid Chrome is removed from Party Mode');

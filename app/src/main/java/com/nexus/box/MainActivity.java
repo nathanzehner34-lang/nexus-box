@@ -227,9 +227,8 @@ public class MainActivity extends Activity {
         startTts();
         pool.execute(this::labels);
         // passengers' phones connect to the box (song requests, photos, shout-outs, remote)
-        // wake Spotify up quietly in the background so tapping it opens fast (started sooner than before,
-        // since the very first thing many people do after the truck boots is open Spotify)
-        ui.postDelayed(this::warmSpotify, 1200);
+        // Spotify is left asleep: Nexus no longer wakes it at start-up or keeps it loaded in the background.
+        // It starts when a play button is tapped (see startBootMusic), which leaves its memory to Nexus until then.
         // build the app list (names + icons) in the background, so All Apps and app buttons open at once
         ui.postDelayed(preloadApps, 9000);
         try {
@@ -838,13 +837,13 @@ public class MainActivity extends Activity {
         }, 3500);
     }
 
-    // START-UP MUSIC: when Nexus starts, Spotify carries on from the last song by itself, with nothing to tap
-    // and without its screen opening. After a cold boot Spotify can take a while to load and sign in (longer
-    // still while the box is finding its internet), so one press of play is often lost. This keeps trying
-    // for about a minute and a half: it plays through Spotify's own background connection the moment that
-    // connects, presses Spotify's play button in between, and stops as soon as sound is really playing.
-    // Play is not play/pause, so a repeated press can never pause the music. Touching any music control,
-    // or opening another app from Nexus, cancels it: it never overrides what the driver just did.
+    // PLAY FROM ASLEEP: Spotify is not started with Nexus any more. When a Nexus play button is tapped it may be
+    // fully closed, and on a 2 GB box it can take a while to load and sign in, so one press of play is often
+    // lost. This keeps trying for about a minute and a half: it plays through Spotify's own background
+    // connection the moment that connects, presses Spotify's play button in between, and stops as soon as
+    // sound is really playing. Then it lets go of the connection, so nothing keeps Spotify loaded once the
+    // music is paused. Play is not play/pause, so a repeated press can never pause the music. Touching any
+    // other music control, or opening another app from Nexus, cancels it.
     private boolean bootMusicOn = false;
     private int bootMusicTries = 0;
     private final Runnable bootMusicTick = new Runnable() {
@@ -853,8 +852,8 @@ public class MainActivity extends Activity {
             if (!bootMusicOn) return;
             try {
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-                if (am.isMusicActive() || (spPlaying && System.currentTimeMillis() - spTime < 4000)) { bootMusicOn = false; return; }
-                if (bootMusicTries++ >= 30) { bootMusicOn = false; return; }
+                if (am.isMusicActive() || (spPlaying && System.currentTimeMillis() - spTime < 4000)) { bootMusicOn = false; releaseSpotify(); return; }
+                if (bootMusicTries++ >= 30) { bootMusicOn = false; releaseSpotify(); return; }
                 if (hasFocus) { bootMusicTries--; ui.postDelayed(this, 1500); return; }   // Nexus is speaking: wait for it
                 boolean sent = false;
                 try {
@@ -882,7 +881,12 @@ public class MainActivity extends Activity {
         if (spotifyWarm == null || !spotifyWarm.isConnected()) { if (System.currentTimeMillis() - spotifyWarmAt > 12000) warmSpotify(); }
         ui.removeCallbacks(bootMusicTick); ui.post(bootMusicTick);
     }
-    private void cancelBootMusic() { bootMusicOn = false; ui.removeCallbacks(bootMusicTick); }
+    private void cancelBootMusic() { boolean was = bootMusicOn; bootMusicOn = false; ui.removeCallbacks(bootMusicTick); if (was) releaseSpotify(); }
+    // Lets go of the background connection to Spotify, so Nexus is not what keeps it in memory.
+    private void releaseSpotify() {
+        try { if (spotifyWarm != null) spotifyWarm.disconnect(); } catch (Exception ignored) {}
+        spotifyWarm = null;
+    }
 
     private boolean spotifyMediaButton(int code) {
         try {
@@ -897,7 +901,8 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return false; }
     }
 
-    // Starts Spotify's background service (no screen) so the app is already loaded when you tap it.
+    // Connects to Spotify's background service (no screen) so play can be sent to it. Only used while a play
+    // button is waiting for Spotify to start (startBootMusic); it is not kept open afterwards.
     private android.media.browse.MediaBrowser spotifyWarm = null;
     private long spotifyWarmAt = 0;
     private void warmSpotify() {
@@ -905,11 +910,7 @@ public class MainActivity extends Activity {
         try {
             if (spotifyWarm != null) {
                 try {
-                    if (spotifyWarm.isConnected()) {
-                        ui.removeCallbacks(spotifyRewarm);
-                        ui.postDelayed(spotifyRewarm, 8 * 60 * 1000L);
-                        return;
-                    }
+                    if (spotifyWarm.isConnected()) return;
                     spotifyWarm.disconnect();
                 } catch (Exception ignored) {}
                 spotifyWarm = null;
@@ -925,9 +926,7 @@ public class MainActivity extends Activity {
             spotifyWarmAt = System.currentTimeMillis();
             spotifyWarm.connect();
         } catch (Throwable ignored) {}
-        ui.removeCallbacks(spotifyRewarm); ui.postDelayed(spotifyRewarm, 8 * 60 * 1000L);
     }
-    private final Runnable spotifyRewarm = this::warmSpotify;
 
     private void hideSystemUi() {
         if (web == null) return;   // screen is being rebuilt after Android freed its memory
@@ -972,7 +971,6 @@ public class MainActivity extends Activity {
         if (returning && appsCache == null) { ui.removeCallbacks(preloadApps); ui.postDelayed(preloadApps, 6000); }
         if (web != null) { web.onResume(); web.resumeTimers(); }
         js("Nexus.resumed && Nexus.resumed()");
-        ui.postDelayed(this::warmSpotify, 4000);
         hideExitBubble();
     }
 
@@ -2200,8 +2198,8 @@ public class MainActivity extends Activity {
                     case "next": sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); break;
                     case "prev": sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); break;
                     case "pause": sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); break;
-                    case "play": resumeMusic(); break;
-                    default: if (am.isMusicActive()) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); else resumeMusic(); break;
+                    case "play": resumeMusic(); startBootMusic(); break;
+                    default: if (am.isMusicActive()) sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); else { resumeMusic(); startBootMusic(); } break;
                 }
             });
         }
@@ -2218,13 +2216,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void audioHold(boolean on) { hold(on); }
 
-        // Start the music where it left off (used at start-up and by the music buttons)
+        // Start the music where it left off (the Nexus play buttons). Spotify may be fully asleep, so this
+        // presses play now and keeps at it until Spotify is really playing (see startBootMusic).
         @JavascriptInterface
-        public void musicResume() { ui.post(MainActivity.this::resumeMusic); }
-
-        // Start-up only: keeps at it until Spotify is really playing (see startBootMusic)
-        @JavascriptInterface
-        public void musicOnStart() { ui.post(MainActivity.this::startBootMusic); }
+        public void musicResume() { ui.post(() -> { resumeMusic(); startBootMusic(); }); }
 
         @JavascriptInterface
         public boolean isMusicActive() {

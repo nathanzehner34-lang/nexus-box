@@ -1,13 +1,13 @@
 // Screenshots of the real app page (index.html with an Android bridge stub) in headless Chrome, for review.
 // Usage: node tools/voice-test/app-shots.js <out-dir> [width] [height] [what,what...]
-//   what: home, clock, night        (default: all)
+//   what: home, night        (default: all)
 // Software GL: it shows the pictures the code draws, not the speed of the box.
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const root = path.resolve(__dirname, '../..'), assets = path.join(root, 'app/src/main/assets');
 const fileUrl = f => 'file:///' + f.replace(/\\/g, '/').replace(/^\//, '');
 const browser = ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(f => fs.existsSync(f));
 const out = path.resolve(process.argv[2] || 'app-shots'), W = +process.argv[3] || 1280, H = +process.argv[4] || 720;
-const want = (process.argv[5] || 'home,clock,night').split(',');
+const want = (process.argv[5] || 'home,night').split(',');
 const html = fs.readFileSync(path.join(assets, 'index.html'), 'utf8');
 const bridge = `window.__prefs=${process.env.SHOT_PREFS || '{}'};window.Android={getPref:k=>window.__prefs[k]||"",setPref:(k,v)=>{window.__prefs[k]=String(v);},
   partyMeter:()=>{},meter:()=>{},meterDetail:()=>{},isMusicActive:()=>false,nowPlaying:()=>"",partyMediaInfo:()=>"{}",mediaPlayPause:()=>{},media:()=>{},
@@ -41,16 +41,6 @@ page = page.replace('<head>', '<head><base href="' + fileUrl(assets) + '/"><scri
     await ev(`var o=document.getElementById('intro')||document.querySelector('.nx-intro,#nexusIntro'); if(o) o.click(); document.body.click();`);
     await sleep(12000);
     if (want.includes('home')) await shot('home');
-    if (want.includes('clock')) {
-      await ev(`document.querySelector('[data-act=clock]').click();`);
-      await sleep(3500);
-      for (const f of ['horizon', 'chronograph', 'orbit', 'editorial']) {
-        const cur = await ev(`return document.querySelector('.nx-clock').getAttribute('data-face');`);
-        await sleep(1200); await shot('clock-' + cur);
-        await ev(`document.getElementById('xp').click();`); await sleep(1600);
-      }
-      await ev(`document.getElementById('xpClose').click();`); await sleep(800);
-    }
     if (want.includes('night')) {
       await ev(`document.querySelector('[data-act=night]').click();`);
       for (const w of ['rings', 'cosmic', 'forest', 'totality']) {

@@ -25,7 +25,7 @@ const ROUNDS = +(process.env.SOAK_ROUNDS || 20);
       await wait(500); const ld={frames:window.LDX&&LDX.running()?LDX.debug().frames:0}; XP.close();
       await open('clip_mix',900); const v1=NXV.debug(); XP.switchTo('clip_inferno'); await wait(700); const v2=NXV.debug(); XP.close();
       await open('nightdrive',900); XP.close();
-      await open('clockface',600); XP.close();
+      await open('hyperspace',1200); const hs={frames:window.LDX&&LDX.running()&&LDX.mode==='hyper'?LDX.debug().frames:0}; XP.close(); R.hyperFrames=(R.hyperFrames||0)+hs.frames;
       document.querySelector('[data-act=party]').click(); await wait(900); if(window.Nexus&&Nexus.home)Nexus.home(); await wait(300);
       if(r%5===4){ await gcWait(); const s=snap(); s.ldFrames=ld.frames; s.clipPlaying=v2.theme&&v2.theme.playing; R.rounds.push(s); }
     }

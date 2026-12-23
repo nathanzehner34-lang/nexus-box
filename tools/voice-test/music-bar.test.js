@@ -1,4 +1,5 @@
-// Music bar over the experiences + carrying on the music at start-up, in the real app page.
+// Music bar over the experiences, in the real app page (the home-screen side of it is checked in
+// sleeping-spotify-and-removed-tiles.test.js).
 // The bar appears when an experience opens, fades after a few seconds, comes back on any touch, its
 // buttons send previous / play / pause / next, it never takes touches meant for the experience, it closes
 // with the experience, and Settings can turn it (and the start-up music) off.
@@ -12,7 +13,7 @@ session(async ({ ev, sleep, shot }) => {
   const S = () => ev('NexusMusicBar.state()');
   const bar = sel => ev(`(()=>{const e=document.querySelector('#nxMusic ${sel}');return e&&e.textContent})()`);
 
-  for (const exp of ['liquidx', 'nightdrive', 'clip_coins']) {
+  for (const exp of ['liquidx', 'hyperspace', 'nightdrive', 'clip_coins']) {
     await ev('Nexus.openExperience(' + JSON.stringify(exp) + ')'); await sleep(1200);
     let s = await S();
     assert(s.open && s.shown, exp + ': music bar shows when the experience opens');
@@ -57,7 +58,7 @@ session(async ({ ev, sleep, shot }) => {
   const ids = await ev(`[...document.querySelectorAll('[data-toggle]')].map(e=>e.getAttribute('data-toggle'))`);
   const errs0 = await ev('__errors'); if (errs0.length) console.log('settings errors (fake box):', errs0);
   await ev('__errors.length=0');
-  assert(ids.includes('musicOnStart') && ids.includes('musicBar'), 'Settings has the two music switches: ' + ids);
+  assert(!ids.includes('musicOnStart') && ids.includes('musicBar'), 'Settings has the music bar switch (start-up music is gone): ' + ids);
 
   const errors = await ev('__errors');
   assert.strictEqual(errors.length, 0, 'no page errors: ' + errors.join(' | '));

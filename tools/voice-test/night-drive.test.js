@@ -74,7 +74,7 @@ assert(css.includes('#xp.night-drive.nd-idle .nd-ui') && css.includes('opacity: 
   'the controls fade out of the way');
 assert(css.includes('#xp.night-drive.nd-idle #xpClose'), 'the exit button fades with the controls');
 // The experiences either side of it are untouched.
-assert(/function liquidX\(\)/.test(exp) && /var XP = window\.XP/.test(exp), 'the existing experiences are intact');
+assert(/function liquidX\(mode\)/.test(exp) && /var XP = window\.XP/.test(exp), 'the existing experiences are intact');
 assert(fs.existsSync(path.join(assets, 'party.js')), 'Party Mode is untouched');
 
 const browser = process.env.LIQUID_DREAMS_BROWSER || [

@@ -92,7 +92,8 @@ jobs:
           node --check tools/voice-test/energy-flow-music.test.js
           node tools/voice-test/night-drive.test.js
           node tools/voice-test/night-drive-governor.test.js
-          node tools/voice-test/clock-and-startup.test.js
+          node tools/voice-test/sleeping-spotify-and-removed-tiles.test.js
+          node tools/voice-test/hyperspace.test.js
           node tools/voice-test/enchanted-forest.test.js
           node tools/voice-test/night-drive-music.test.js
           node tools/voice-test/night-drive-totality.test.js

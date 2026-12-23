@@ -1,16 +1,26 @@
-// NEXUS MUSIC BAR — a small music remote that floats over the full-screen experiences (Liquid Dreams,
-// Night Drive, the Visuals scenes and the other experiences). Previous / play-pause / next, plus the song
-// when Nexus can see it. It shows when an experience opens and whenever the screen is touched, then fades
-// away after a few seconds so it never covers the picture. It only takes touches on its own buttons:
-// everything else (Liquid Dreams' touch effects, the experience's own controls) works exactly as before.
-// Play uses Nexus's background resume, so Spotify carries on from the last song without opening its screen.
+// NEXUS MUSIC BAR — a small music remote at the top of the screen: on the home screen, and floating over the
+// full-screen experiences (Liquid Dreams X, Hyperspace, Night Drive, the Visuals scenes and the others).
+// Previous / play-pause / next, plus the song when Nexus can see it. It shows whenever the screen is touched
+// (and when an experience opens), then fades away after a few seconds so it never covers the picture. It only
+// takes touches on its own buttons: everything else works exactly as before.
+// Spotify is asleep until play is tapped here: Nexus does not start it at boot or keep it loaded. Play wakes
+// it in the background and carries on from the last song, without opening its screen.
+// On the home screen the bar asks the box what is playing only while it is showing: nothing runs once it fades.
 (function () {
   'use strict';
   var A = window.Android || null;
-  var xp = document.getElementById('xp');
+  var xp = document.getElementById('xp'), home = document.getElementById('home');
   if (!xp) return;
   var SHOW_MS = 4000;
-  var bar = null, hideT = 0, pollT = 0, open = false, playing = null, lastTitle = '';
+  var bar = null, hideT = 0, pollT = 0, open = false, onHome = false, playing = null, lastTitle = '';
+  function el(id) { return document.getElementById(id); }
+  function hid(id) { var e = el(id); return !e || e.classList.contains('hidden'); }
+  // the home screen itself is in front: no experience, Party Mode, Cinema, menu or start-up film over it
+  function homeFree() {
+    return !!home && !hid('home') && hid('xp') && hid('panel') && hid('party') && !el('intro') && !document.hidden &&
+      !(window.NexusCinema && NexusCinema.isOpen && NexusCinema.isOpen());
+  }
+  function place(parent) { if (bar && bar.parentNode !== parent) parent.appendChild(bar); }
 
   function pref(k) { try { return A && A.getPref ? A.getPref(k) : (localStorage.getItem('p_' + k) || ''); } catch (e) { return ''; } }
   function enabled() { return pref('musicBar') !== '0'; }
@@ -43,7 +53,7 @@
       b.classList.add('nxm-hit'); setTimeout(function () { b.classList.remove('nxm-hit'); }, 220);
       show(); setTimeout(poll, 900); setTimeout(poll, 2500);
     });
-    xp.appendChild(bar);
+    (onHome && home ? home : xp).appendChild(bar);
     return bar;
   }
 
@@ -55,7 +65,7 @@
   }
 
   function poll() {
-    if (!open || !bar || !A || !A.nowPlaying) return;
+    if ((!open && !onHome) || !bar || !A || !A.nowPlaying) return;
     var np = {};
     try { np = JSON.parse(A.nowPlaying() || '{}'); } catch (e) {}
     var active = false; try { active = A.isMusicActive ? !!A.isMusicActive() : !!np.playing; } catch (e) { active = !!np.playing; }
@@ -66,35 +76,50 @@
     if (title && title !== lastTitle) { if (lastTitle) show(); lastTitle = title; }   // a new song: show it briefly
   }
 
-  function show() {
-    if (!open || !enabled()) return;
-    build(); bar.classList.remove('nxm-hide');
+  function hide() {
     clearTimeout(hideT);
-    hideT = setTimeout(function () { if (bar) bar.classList.add('nxm-hide'); }, SHOW_MS);
+    if (bar) bar.classList.add('nxm-hide');
+    if (onHome) { clearInterval(pollT); pollT = 0; }   // home: nothing keeps running once the bar has faded
+  }
+  function show() {
+    if (!enabled()) return;
+    if (!open) { onHome = homeFree(); if (!onHome) return; }
+    build(); place(open ? xp : home);
+    if (onHome && !pollT) { poll(); pollT = setInterval(poll, 2500); }
+    bar.classList.remove('nxm-hide');
+    clearTimeout(hideT);
+    hideT = setTimeout(hide, SHOW_MS);
   }
 
   function start() {
     if (open) return;
+    if (onHome) { hide(); onHome = false; }
     open = true;
     if (!enabled()) return;
-    build(); poll(); show();
+    build(); place(xp); poll(); show();
     clearInterval(pollT); pollT = setInterval(poll, 2500);
   }
   function stop() {
-    open = false; clearInterval(pollT); clearTimeout(hideT);
+    open = false; clearInterval(pollT); pollT = 0; clearTimeout(hideT);
     if (bar) bar.classList.add('nxm-hide');
   }
 
   // any touch on the experience brings the bar back (without taking the touch away from the experience)
   xp.addEventListener('pointerdown', function () { if (open) show(); }, { capture: true, passive: true });
   xp.addEventListener('keydown', function () { if (open) show(); }, true);
+  // and any touch on the home screen brings it in there (the touch still goes to whatever was tapped)
+  if (home) home.addEventListener('pointerdown', function () { if (!open) show(); }, { capture: true, passive: true });
 
-  function sync() { if (xp.classList.contains('hidden')) stop(); else start(); }
-  new MutationObserver(sync).observe(xp, { attributes: true, attributeFilter: ['class'] });
+  function sync() {
+    if (xp.classList.contains('hidden')) { if (open) stop(); if (onHome && !homeFree()) { hide(); onHome = false; } }
+    else start();
+  }
+  var mo = new MutationObserver(sync);
+  ['xp', 'home', 'panel', 'party'].forEach(function (id) { var e = el(id); if (e) mo.observe(e, { attributes: true, attributeFilter: ['class'] }); });
   sync();
 
   window.NexusMusicBar = {
-    state: function () { return { open: open, shown: !!(bar && !bar.classList.contains('nxm-hide')), playing: playing, enabled: enabled() }; },
+    state: function () { return { open: open, home: onHome, polling: !!pollT, shown: !!(bar && !bar.classList.contains('nxm-hide')), playing: playing, enabled: enabled() }; },
     show: show
   };
 })();

@@ -37,7 +37,7 @@ for (const comp of ['.tile:active', '.tile.active::before', '.btn.go', '.btn.off
   assert(css.includes(comp), comp + ' component state is styled');
 assert(app.includes('function switchHtml(') && app.includes('role="switch"') && app.includes("return switchHtml('data-toggle=\"' + o[0] + '\"'"), 'settings toggles render as real switches');
 assert(app.includes('function rangeHtml(') && app.includes("output[for=\"' + el.id + '\"]"), 'sliders show their live value');
-assert((html.match(/<svg viewBox="0 0 24 24">/g) || []).length >= 16, 'home tiles use the consistent line icon set');
+assert((html.match(/<svg viewBox="0 0 24 24">/g) || []).length >= 15, 'home tiles use the consistent line icon set');
 
 // ---- 2. real WebGL renders of the five worlds ----
 const common = JSON.parse(env.match(/var COMMON = ("(?:[^"\\]|\\.)*");/)[1]);
@@ -134,7 +134,7 @@ try {
   const A = run('app', appPage(`localStorage.setItem('p_homeVer','5');localStorage.setItem('p_homeTiles','youtube,ego,bgs,party,settings');`, scenario), 'APP', 30000, appDir);
   assert.deepStrictEqual(A.errors, [], 'the Nexus page raised no errors');
   assert(A.start.active && A.start.gl && A.start.quality === 'smooth', 'the engine runs on the GPU in Smooth quality on a 2 GB box');
-  assert.deepStrictEqual(A.tiles, ['youtube', 'env', 'cinema', 'party', 'liquidx', 'settings'], 'an old custom layout loses Alter Ego, gains Environments in place of Backgrounds, gains Cinema beside Party Mode, and gains Liquid Dreams X');
+  assert.deepStrictEqual(A.tiles, ['youtube', 'env', 'cinema', 'party', 'liquidx', 'hyperspace', 'settings'], 'an old custom layout loses Alter Ego, gains Environments in place of Backgrounds, gains Cinema beside Party Mode, and gains Liquid Dreams X and Hyperspace');
   assert.strictEqual(A.cards, 5, 'five environment cards');
   assert(A.previews.every(n => n > 20), 'every card shows a live rendered preview of its world');
   assert(A.afterSelect.env === 'neon' && A.afterSelect.transitioning, 'selecting a world starts a dissolve transition from the current one');
