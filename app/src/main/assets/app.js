@@ -1401,6 +1401,76 @@
     }, 50);
   }
 
+  // ---- Clean up box (from Settings)
+  // Sorts the apps on the box into: keep (Nexus opens it, or the box needs it), safe to remove (installed on
+  // top of the factory system), can be turned off (factory apps with an icon), and already turned off.
+  // Nexus never removes anything itself: REMOVE opens Android's own "uninstall?" question, and TURN OFF opens
+  // Android's own App info screen, where the driver taps Disable.
+  var CLEAN_KEEP_PKG = /^(com\.android\.(settings|vending|systemui|phone|bluetooth|documentsui|packageinstaller|permissioncontroller|providers\.|webview|inputmethod)|com\.google\.android\.(gms|gsf|webview|packageinstaller|permissioncontroller|inputmethod|tts|ext\.)|android$)/;
+  var CLEAN_KEEP_NAME = /(\bcar|auto|link|carbit|speed ?play|easy ?conn|mirror|cast|launcher|settings|keyboard|bluetooth|wi-?fi|\bota\b|update|play store|play services|webview|files?\b|file manager|package installer)/i;
+  function cleanupSort(apps, targets) {
+    var out = { remove: [], off: [], disabled: [], keep: [] };
+    (apps || []).forEach(function (a) {
+      var why = '';
+      if (targets && targets[a.pkg]) why = 'Nexus opens this (' + targets[a.pkg] + ')';
+      else if (a.core) why = 'The box needs this';
+      else if (a.home) why = 'Backup home screen';
+      else if (CLEAN_KEEP_PKG.test(a.pkg) || CLEAN_KEEP_NAME.test(a.label || '')) why = 'The box needs this';
+      a.why = why;
+      if (why) out.keep.push(a);
+      else if (!a.on) out.disabled.push(a);
+      else if (!a.system) out.remove.push(a);
+      else out.off.push(a);
+    });
+    ['remove', 'off', 'disabled', 'keep'].forEach(function (k) { out[k].sort(function (x, y) { return (y.mb || 0) - (x.mb || 0) || String(x.label).localeCompare(String(y.label)); }); });
+    return out;
+  }
+  function cleanupTargets() {
+    var t = {};
+    Object.keys(APPS).forEach(function (k) {
+      var p = ''; try { p = A && A.resolveNamed ? A.resolveNamed(APPS[k].names) : ''; } catch (e) {}
+      if (p && !t[p]) t[p] = APPS[k].label + ' button';
+    });
+    return t;
+  }
+  var cleanupOpen = false;
+  function openCleanup() {
+    cleanupOpen = true;
+    openPanel('CLEAN UP BOX', '<div class="muted">Reading the apps on this box…</div>', function () { cleanupOpen = false; });
+    setTimeout(drawCleanup, 60);
+  }
+  function drawCleanup() {
+    if (!cleanupOpen) return;
+    var apps = [], icons = {};
+    try { apps = A && A.boxApps ? JSON.parse(A.boxApps()) : []; } catch (e) {}
+    if (!A || !A.boxApps) { $('panelBody').innerHTML = '<p class="muted">This only works on the box.</p>'; return; }
+    try { JSON.parse(A.getApps()).forEach(function (a) { if (a.icon) icons[a.pkg] = a.icon; }); } catch (e) {}
+    var g = cleanupSort(apps, cleanupTargets()), keepScroll = $('panelBody').scrollTop;
+    function row(a, btn, act) {
+      return '<div class="cu-row"><span class="cu-ic">' + (icons[a.pkg] ? '<img src="' + icons[a.pkg] + '">' : '') + '</span><span class="cu-nm"><b>' + esc(a.label) + '</b><i>' +
+        (a.why ? esc(a.why) : (a.mb ? a.mb + ' MB' : '')) + '</i></span>' + (btn ? '<span class="btn sm" data-cu="' + act + '" data-pkg="' + esc(a.pkg) + '">' + btn + '</span>' : '') + '</div>';
+    }
+    function group(title, hint, list, btn, act) {
+      if (!list.length) return '';
+      return '<div class="field"><label>' + title + ' (' + list.length + ')</label><div class="hint">' + hint + '</div><div class="cu-list">' + list.map(function (a) { return row(a, btn, act); }).join('') + '</div></div>';
+    }
+    var html =
+      group('SAFE TO REMOVE', 'Apps that were added on top of the box\'s factory system. Nexus does not use them. Tap REMOVE, then OK on Android\'s question. If you use one of these through All Apps, leave it.', g.remove, 'REMOVE', 'remove') +
+      group('CAN BE TURNED OFF', 'Factory apps Nexus does not use. They can not be removed, but turning one off stops it running. Tap TURN OFF, then tap <b>Disable</b> on the screen that opens (if there is no Disable button, tap <b>Force stop</b>), then press back. If you are not sure what one is, leave it on. Anything turned off can be turned back on from this screen.', g.off, 'TURN OFF', 'info') +
+      group('TURNED OFF', 'These are off and not running. To bring one back, tap TURN ON, then tap <b>Enable</b> on the screen that opens.', g.disabled, 'TURN ON', 'info') +
+      group('KEEP', 'Nexus opens these, or the box needs them to work. They are left alone.', g.keep, '', '');
+    if (!g.remove.length && !g.off.length) html = '<p class="hint">Nothing left to clean up: everything still on the box is something Nexus opens or the box needs.</p>' + html;
+    $('panelBody').innerHTML = html;
+    $('panelBody').scrollTop = keepScroll;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-cu]'), function (el) {
+      el.addEventListener('click', function () {
+        var pkg = el.getAttribute('data-pkg');
+        try { if (el.getAttribute('data-cu') === 'remove') A.removeApp(pkg); else A.appInfo(pkg); } catch (e) {}
+      });
+    });
+  }
+  Nexus._cleanup = { sort: cleanupSort, open: openCleanup };
+
   // ---- Settings
   function openSettings() {
     var voices = [], cur = '';
@@ -1409,6 +1479,7 @@
     try { homes = A ? JSON.parse(A.otherHomes()) : []; } catch (e) {}
     var html =
       '<div class="field"><label>DOWNLOAD UPDATE</label><div class="hint">Get the newest verified Nexus release. The install screen opens when the APK download and checks finish.</div><span class="btn go" id="sUpdate">DOWNLOAD UPDATE</span><div id="sUpdateMsg" class="hint"></div></div>' +
+      '<div class="field"><label>CLEAN UP BOX</label><div class="hint">See the apps on this box that Nexus does not need, and remove them or turn them off to free up memory.</div><span class="btn" id="sCleanup">CLEAN UP BOX</span></div>' +
       '<div class="field"><label>HOME SCREEN BUTTONS</label><div class="hint">Pick which buttons are on the home screen and put them in any order. You can add any visual as its own button.</div><span class="btn go" id="sHome">CUSTOMIZE BUTTONS</span></div>' +
       '<div class="field"><label>GOOGLE AI KEY (FREE)</label>' +
       '<input type="password" id="sKey" placeholder="Paste your Gemini API key" value="' + esc(pref('gemini_key')) + '">' +
@@ -1453,6 +1524,7 @@
 
     $('sHome').addEventListener('click', function () { openHomeEditor(); });
     try { var lastErr = A && A.lastUpdateError ? A.lastUpdateError() : ''; if (lastErr) $('sUpdateMsg').textContent = 'Last try: ' + lastErr; } catch (e) {}
+    $('sCleanup').addEventListener('click', openCleanup);
     $('sUpdate').addEventListener('click', function () { if (A && A.updateNexus) { $('sUpdateMsg').textContent = 'Starting…'; A.updateNexus(); } else $('sUpdateMsg').textContent = 'Only works on the box.'; });
     $('sKeySave').addEventListener('click', function () {
       setPref('gemini_key', $('sKey').value.trim()); $('sKeyMsg').textContent = 'Saved.';
@@ -1728,6 +1800,7 @@
   var awaySince = 0;
   Nexus.paused = function () { stopPlaythrough(); fromVisuals = false; awaySince = Date.now(); if (window.XP && XP.active) XP.close(); try { if (A && P.on) A.partyMeter(false); } catch (e) {} };
   Nexus.resumed = function () {
+    try { if (cleanupOpen) setTimeout(drawCleanup, 400); } catch (e) {}   // back from Android's uninstall / App info screen: show what changed
     try { if (window.NexusCinema) NexusCinema._resumed(); } catch (e) {}
     // back from Android's permission screen: the Spotify exit button is now allowed
     try { var ea = $('sExitAllow'); if (ea && A && A.exitBubbleAllowed && A.exitBubbleAllowed()) { var hint = ea.nextElementSibling; if (hint) hint.textContent = 'Allowed. The exit button will show over Spotify.'; ea.remove(); } } catch (e) {}

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Clean up box (Settings): lets Nexus open Android's own "uninstall this app?" screen; the driver confirms there -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Nexus Cinema: read (never write) movies on an external USB drive -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- floating "back to Nexus" button over Spotify; the user grants it once in Android settings -->

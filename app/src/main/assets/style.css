@@ -208,6 +208,16 @@ input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 2px 10px rgba(0,0
 /* story header line */
 .score { font-size: var(--fs-caption); letter-spacing: .3em; color: var(--nx-ink-2); margin-bottom: 1.6vmin; text-transform: uppercase; }
 
+/* clean up box (Settings) */
+.cu-list { display: grid; gap: 1vmin; margin-top: 1.6vmin; }
+.cu-row { display: flex; align-items: center; gap: 1.6vmin; padding: 1.2vmin 1.6vmin; border: 1px solid var(--nx-line); border-radius: var(--nx-r); background: var(--nx-glass); }
+.cu-ic { flex: 0 0 44px; height: 44px; }
+.cu-ic img { width: 44px; height: 44px; border-radius: 10px; display: block; }
+.cu-nm { flex: 1; min-width: 0; display: grid; gap: .3vmin; }
+.cu-nm b { font-weight: 500; color: var(--nx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cu-nm i { font-style: normal; font-size: var(--fs-caption); color: var(--nx-ink-3); }
+.cu-row .btn { margin: 0; flex: 0 0 auto; min-height: var(--nx-tap); }
+
 /* app grids and cards */
 .agrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--nx-gap); }
 .app { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1vmin; min-height: 112px; padding: 1.4vmin; border-radius: var(--nx-r); text-align: center;

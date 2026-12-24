@@ -1970,6 +1970,89 @@ public class MainActivity extends Activity {
             });
         }
 
+        // CLEAN UP BOX (Settings): every app the driver could remove or turn off, for the clean-up screen.
+        // Listed: apps that were installed on top of the factory system, factory apps that have an icon, and
+        // anything already turned off (so it can be turned back on). Factory pieces with no icon are left out:
+        // they are the parts Android needs. Nexus only reads here; removing or turning off always goes through
+        // Android's own confirmation screens (removeApp / appInfo), never silently.
+        @JavascriptInterface
+        public String boxApps() {
+            JSONArray arr = new JSONArray();
+            try {
+                PackageManager pm = getPackageManager();
+                java.util.Set<String> homes = new java.util.HashSet<>();
+                Intent home = new Intent(Intent.ACTION_MAIN); home.addCategory(Intent.CATEGORY_HOME);
+                List<ResolveInfo> hl = pm.queryIntentActivities(home, 0);
+                if (hl != null) for (ResolveInfo ri : hl) homes.add(ri.activityInfo.packageName);
+                String webview = "", ime = "";
+                try { if (Build.VERSION.SDK_INT >= 26) { android.content.pm.PackageInfo wp = WebView.getCurrentWebViewPackage(); if (wp != null) webview = wp.packageName; } } catch (Throwable ignored) {}
+                try { String m = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD); if (m != null) ime = m.split("/")[0]; } catch (Throwable ignored) {}
+                for (android.content.pm.ApplicationInfo ai : pm.getInstalledApplications(PackageManager.MATCH_DISABLED_COMPONENTS)) {
+                    try {
+                        if (ai.packageName.equals(getPackageName())) continue;
+                        boolean system = (ai.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+                        boolean icon = pm.getLaunchIntentForPackage(ai.packageName) != null;
+                        if (system && !icon && ai.enabled) continue;
+                        JSONObject o = new JSONObject();
+                        o.put("pkg", ai.packageName);
+                        o.put("label", String.valueOf(ai.loadLabel(pm)));
+                        o.put("system", system);
+                        o.put("on", ai.enabled);
+                        o.put("icon", icon);
+                        o.put("home", homes.contains(ai.packageName));
+                        o.put("core", ai.packageName.equals(webview) || ai.packageName.equals(ime));
+                        long size = 0; try { size = new java.io.File(ai.sourceDir).length(); } catch (Throwable ignored) {}
+                        o.put("mb", Math.round(size / 104857.6) / 10.0);
+                        arr.put(o);
+                    } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
+            return arr.toString();
+        }
+
+        // The app a Nexus button opens (same search as launchApp), so the clean-up screen can protect it.
+        @JavascriptInterface
+        public String resolveNamed(String namesCsv) {
+            try {
+                String[] hit = launchCache.get(namesCsv);
+                if (hit != null) return hit[0];
+                if (namesCsv.toLowerCase(Locale.ROOT).contains("spotify")) {
+                    try { getPackageManager().getPackageInfo("com.spotify.music", 0); return "com.spotify.music"; } catch (Exception ignored) {}
+                }
+                List<String[]> list = labels();
+                for (String raw : namesCsv.split(",")) {
+                    String q = raw.trim().toLowerCase(Locale.ROOT);
+                    if (q.isEmpty()) continue;
+                    for (String[] a : list) if (a[0].contains(q) || a[1].toLowerCase(Locale.ROOT).contains(q)) return a[1];
+                }
+            } catch (Throwable ignored) {}
+            return "";
+        }
+
+        // Android's own "Do you want to uninstall this app?" screen. Nothing is removed unless the driver says OK there.
+        @JavascriptInterface
+        public boolean removeApp(String pkg) {
+            try {
+                if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName())) return false;
+                Intent i = new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + pkg));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Throwable e) { return false; }
+        }
+
+        // Android's own App info screen for one app (Disable / Enable / Force stop live there).
+        @JavascriptInterface
+        public boolean appInfo(String pkg) {
+            try {
+                if (pkg == null || pkg.isEmpty()) return false;
+                Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + pkg));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return true;
+            } catch (Throwable e) { return false; }
+        }
+
         @JavascriptInterface
         public String otherHomes() {
             JSONArray arr = new JSONArray();

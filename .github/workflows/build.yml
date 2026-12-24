@@ -94,6 +94,7 @@ jobs:
           node tools/voice-test/night-drive-governor.test.js
           node tools/voice-test/sleeping-spotify-and-removed-tiles.test.js
           node tools/voice-test/hyperspace.test.js
+          node tools/voice-test/clean-up-box.test.js
           node tools/voice-test/enchanted-forest.test.js
           node tools/voice-test/night-drive-music.test.js
           node tools/voice-test/night-drive-totality.test.js
