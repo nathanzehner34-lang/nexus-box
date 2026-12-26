@@ -22,7 +22,7 @@ assert(!xp.includes('function holo()') && !xp.includes('function liquidDreams()'
 assert(!/postDelayed\(this::warmSpotify/.test(java), 'Nexus no longer wakes Spotify at start-up or each time it comes back on screen');
 assert(!java.includes('spotifyRewarm'), 'and no longer re-wakes it every few minutes in the background');
 assert(!java.includes('public void musicOnStart()') && !app.includes('musicOnStart'), 'start-up music (and its Settings switch) is gone');
-assert(java.includes('public void musicResume() { ui.post(() -> { resumeMusic(); startBootMusic(); }); }'), 'a play button presses play and keeps at it until Spotify has woken up');
+assert(/public void musicResume\(\) \{[^\n]*ui\.post\(\(\) -> \{ resumeMusic\(\); startBootMusic\(\); \}\); \}/.test(java), 'a play button presses play and keeps at it until Spotify has woken up');
 const tick = java.slice(java.indexOf('private final Runnable bootMusicTick'), java.indexOf('private void startBootMusic()'));
 assert(tick.includes('am.isMusicActive()') && tick.includes('bootMusicTries++ >= 30') && tick.includes('ui.postDelayed(this, 3000)'), 'it keeps trying for about a minute and a half and stops once sound is playing');
 assert(tick.includes('KEYCODE_MEDIA_PLAY') && !tick.includes('KEYCODE_MEDIA_PLAY_PAUSE'), 'it only ever presses play, never play/pause (a repeat can not pause the music)');

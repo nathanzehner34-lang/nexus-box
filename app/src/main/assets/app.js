@@ -1133,20 +1133,21 @@
   };
   Nexus._meterError = function () { $('pHint').textContent = 'MUSIC ANALYSIS UNAVAILABLE · FIELD MOTION IS AMBIENT'; };
 
+  // What is playing shows in the music bar (the same one as on the home screen), so Party Mode only
+  // watches for the song changing here.
   function pollSong() {
     if (!P.on || !A) return;
     var np = {};
     try { np = JSON.parse(A.nowPlaying() || '{}'); } catch (e) {}
-    if (np.access === false) { $('pSong').textContent = 'Media access unavailable'; $('partyArtist').textContent = 'Enable notification access'; P.song = ''; return; }
-    if (!np.title || np.title === 'null') { $('pSong').textContent = 'No media playing'; $('partyArtist').textContent = 'Connect a media player'; P.song = ''; return; }
+    if (np.access === false || !np.title || np.title === 'null') { P.song = ''; if (window.NexusParty && NexusParty.onSong) NexusParty.onSong(!!np.playing, false); return; }
     var artist = np.artist && np.artist !== 'null' ? np.artist : '';
-    $('pSong').textContent = np.title; $('partyArtist').textContent = artist || 'Artist unavailable';
-    var key = np.title + '|' + artist;
+    var key = np.title + '|' + artist, changed = false;
     if (np.playing && key !== P.song) {
-      var first = !P.song; P.song = key;
+      var first = !P.song; P.song = key; changed = !first;
       if (!first) partyTalk(pick(['Up next, ' + np.title + '! Turn it up!', 'Here comes ' + np.title + '!', 'Next track, ' + np.title + '! Let\'s go!', 'Oh, ' + np.title + '! Good one!']));
       beat(1);
     }
+    if (window.NexusParty && NexusParty.onSong) NexusParty.onSong(!!np.playing, changed);
   }
   function partyListen() {
     try { if (A) A.partyMeter(false); } catch (e) {}
@@ -1471,6 +1472,61 @@
   }
   Nexus._cleanup = { sort: cleanupSort, open: openCleanup };
 
+  // ---- What happened: the recorder's history (BlackBox on the Android side), in plain words ----
+  // The box notes each freeze, stall, rebuilt screen, low-memory warning, hot spell and unexpected stop of
+  // the music, with the time, the free memory and the temperature at that moment.
+  function whereNow() {
+    try {
+      if (window.NexusCinema && NexusCinema.isOpen()) return 'Cinema';
+      if (window.XP && XP.active) return ({ liquidx: 'Liquid Dreams X', hyperspace: 'Hyperspace', nightdrive: 'Night Drive', lyrics: 'Live Lyrics', webcams: 'Webcams' })[XP.current] || 'Visuals';
+      if (P.on) return 'Party Mode' + (window.NexusParty ? ' (' + ({ orb: 'Orbs', flow: 'Energy Flow', ink: 'Ink Machine' })[NexusParty.state().experience] + ')' : '');
+      if (!$('panel').classList.contains('hidden')) return 'a menu (' + $('panelTitle').textContent.toLowerCase() + ')';
+    } catch (e) {}
+    return 'the home screen';
+  }
+  function logEvent(kind, text) { try { if (A && A.logEvent) A.logEvent(kind, text); } catch (e) {} }
+  function whenStr(t) {
+    var off = parseInt(pref('utcoff'), 10), d = isNaN(off) ? new Date(t) : new Date(t + off * 1000), u = !isNaN(off);
+    var h = u ? d.getUTCHours() : d.getHours(), m = u ? d.getUTCMinutes() : d.getMinutes(), sec = u ? d.getUTCSeconds() : d.getSeconds();
+    var dow = u ? d.getUTCDay() : d.getDay(), day = u ? d.getUTCDate() : d.getDate(), mon = u ? d.getUTCMonth() : d.getMonth();
+    return DAYS[dow].slice(0, 3) + ' ' + MONTHS[mon].slice(0, 3) + ' ' + day + ', ' + (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ':' + (sec < 10 ? '0' : '') + sec + (h < 12 ? ' AM' : ' PM');
+  }
+  var HEAT = ['normal', 'warm', 'hot', 'very hot', 'very hot', 'very hot', 'very hot'];
+  function memStr(mb) { return mb < 0 ? 'unknown' : mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; }
+  function openLog() {
+    var d = {}; try { d = JSON.parse(A && A.eventLog ? A.eventLog() : '{}'); } catch (e) {}
+    var ev = (d.events || []).slice().reverse();
+    var html = '<div class="wh-now"><b>RIGHT NOW</b><span>Free memory: ' + memStr(d.free == null ? -1 : d.free) + ' of ' + memStr(d.total == null ? -1 : d.total) + (d.low ? ' (LOW)' : '') +
+      ' · Temperature: ' + (HEAT[d.hot || 0] || 'normal') + '</span><span>' + esc((d.model || 'This box') + ' · Android ' + (d.android || '?') + ' · Nexus ' + (d.build || '?')) + '</span></div>';
+    if (!ev.length) html += '<div class="muted">Nothing has gone wrong since this was last cleared. If Nexus freezes or the music stops, it will be listed here.</div>';
+    else html += '<div class="hint">Newest first. Take a photo of this screen and send it to Claude.</div><div class="wh-list">' + ev.slice(0, 60).map(function (e) {
+      return '<div class="wh-row wh-' + esc(String(e.kind || '').replace(/[^a-z-]/g, '')) + '"><i>' + whenStr(e.t) + '</i><b>' + esc(e.text || '') + '</b><span>Free memory then: ' + memStr(e.free == null ? -1 : e.free) + ' · Temperature: ' + (HEAT[e.hot || 0] || 'normal') + '</span></div>';
+    }).join('') + '</div><span class="btn" id="whClear">CLEAR THIS LIST</span>';
+    openPanel('WHAT HAPPENED', html);
+    var c = $('whClear'); if (c) c.addEventListener('click', function () { try { if (A && A.clearEventLog) A.clearEventLog(); } catch (e) {} openLog(); });
+  }
+  Nexus.openLog = openLog;
+  // Stalls: a timer that should tick twice a second notes when it was held up for two seconds or more, and
+  // which screen was showing. (Not while Nexus is behind another app, where its timers are paused on purpose.)
+  var stallLast = Date.now(), stallQuietUntil = Date.now() + 15000;
+  setInterval(function () {
+    var now = Date.now(), gap = now - stallLast; stallLast = now;
+    if (awaySince || document.hidden || now < stallQuietUntil) return;
+    if (gap >= 2000 && gap < 300000) { stallQuietUntil = now + 4000; logEvent('stall', 'The picture stalled for ' + (gap / 1000).toFixed(1) + ' seconds on ' + whereNow()); }
+  }, 500);
+  // An error in Nexus's own code
+  window.addEventListener('error', function (e) {
+    var f = e && e.filename ? String(e.filename).split('/').pop() : '';
+    logEvent('error', 'Nexus code error on ' + whereNow() + ': ' + String(e && e.message || 'unknown').slice(0, 140) + (f ? ' (' + f + ':' + (e.lineno || 0) + ')' : ''));
+  });
+  // Android says the box is short of memory (1: low, 2: critical). The live blur behind the controls is the
+  // first thing to go, for the rest of this run: it costs memory and graphics time and changes nothing else.
+  Nexus._memory = function (level) {
+    try { document.documentElement.classList.add('nx-noblur'); } catch (e) {}
+    try { if (window.NexusEnv && NexusEnv.detachPreviews && $('panel').classList.contains('hidden')) NexusEnv.detachPreviews(); } catch (e) {}
+    Nexus.memoryLevel = Math.max(Nexus.memoryLevel || 0, level || 1);
+  };
+
   // ---- Settings
   function openSettings() {
     var voices = [], cur = '';
@@ -1480,6 +1536,7 @@
     var html =
       '<div class="field"><label>DOWNLOAD UPDATE</label><div class="hint">Get the newest verified Nexus release. The install screen opens when the APK download and checks finish.</div><span class="btn go" id="sUpdate">DOWNLOAD UPDATE</span><div id="sUpdateMsg" class="hint"></div></div>' +
       '<div class="field"><label>CLEAN UP BOX</label><div class="hint">See the apps on this box that Nexus does not need, and remove them or turn them off to free up memory.</div><span class="btn" id="sCleanup">CLEAN UP BOX</span></div>' +
+      '<div class="field"><label>WHAT HAPPENED</label><div class="hint">If Nexus froze, glitched or the music stopped, the box writes down what it saw, with the time. Open this after it happens.</div><span class="btn" id="sLog">WHAT HAPPENED</span></div>' +
       '<div class="field"><label>HOME SCREEN BUTTONS</label><div class="hint">Pick which buttons are on the home screen and put them in any order. You can add any visual as its own button.</div><span class="btn go" id="sHome">CUSTOMIZE BUTTONS</span></div>' +
       '<div class="field"><label>GOOGLE AI KEY (FREE)</label>' +
       '<input type="password" id="sKey" placeholder="Paste your Gemini API key" value="' + esc(pref('gemini_key')) + '">' +
@@ -1525,6 +1582,7 @@
     $('sHome').addEventListener('click', function () { openHomeEditor(); });
     try { var lastErr = A && A.lastUpdateError ? A.lastUpdateError() : ''; if (lastErr) $('sUpdateMsg').textContent = 'Last try: ' + lastErr; } catch (e) {}
     $('sCleanup').addEventListener('click', openCleanup);
+    $('sLog').addEventListener('click', openLog);
     $('sUpdate').addEventListener('click', function () { if (A && A.updateNexus) { $('sUpdateMsg').textContent = 'Starting…'; A.updateNexus(); } else $('sUpdateMsg').textContent = 'Only works on the box.'; });
     $('sKeySave').addEventListener('click', function () {
       setPref('gemini_key', $('sKey').value.trim()); $('sKeyMsg').textContent = 'Saved.';
@@ -1804,7 +1862,7 @@
     try { if (window.NexusCinema) NexusCinema._resumed(); } catch (e) {}
     // back from Android's permission screen: the Spotify exit button is now allowed
     try { var ea = $('sExitAllow'); if (ea && A && A.exitBubbleAllowed && A.exitBubbleAllowed()) { var hint = ea.nextElementSibling; if (hint) hint.textContent = 'Allowed. The exit button will show over Spotify.'; ea.remove(); } } catch (e) {}
-    awaySince = 0; lastTouchAt = Date.now(); if ($('launching')) $('launching').classList.remove('on'); try { if (A && P.on) A.partyMeter(true); } catch (e) {} redraw(); tickClock(); try { if (A) A.refreshApps(); } catch (e) {} };
+    awaySince = 0; lastTouchAt = Date.now(); stallLast = Date.now(); stallQuietUntil = Date.now() + 5000; if ($('launching')) $('launching').classList.remove('on'); try { if (A && P.on) A.partyMeter(true); } catch (e) {} redraw(); tickClock(); try { if (A) A.refreshApps(); } catch (e) {} };
 
   // ------------------------------------------------------------------
   // Start

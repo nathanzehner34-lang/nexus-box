@@ -63,7 +63,11 @@ session(async ({ ev, sleep }) => {
   await ev(`document.getElementById('partySound').click()`);
   assert.notStrictEqual(await ev(`document.getElementById('partySound').getAttribute('aria-pressed')`), snd, 'sound FX toggles');
   await ev(`document.getElementById('partySound').click()`);
-  for (const f of ['prev', 'toggle', 'next']) await ev(`document.querySelector('#party [data-fx=${f}]').click()`);
+  // the music buttons are the shared music bar's now (the same bar as on the home screen), floating over Party Mode
+  await ev(`document.getElementById('party').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:300,clientY:300,pointerId:9,isPrimary:true}))`); await sleep(300);
+  assert.strictEqual(await ev(`document.getElementById('nxMusic').parentNode.id`), 'party', 'the music bar floats over Party Mode');
+  assert(!(await ev(`!!document.querySelector('#party .party-header, #party [data-fx=toggle]')`)), 'Party Mode has no banner or music buttons of its own');
+  for (const f of ['prev', 'toggle', 'next']) await ev(`document.querySelector('#nxMusic [data-m=${f}]').click()`);
 
   // Exit.
   await ev(`__music.on=false;document.querySelector('#party [data-fx=exit]').click()`); await sleep(1200);

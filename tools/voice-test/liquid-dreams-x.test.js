@@ -182,7 +182,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
     function setSlider(key,val){ var el=q('[data-setting="'+key+'"]'); el.value=val; el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
     LDX.setAuto(false); if(!T.compileAll()) return {err:LDX.errors}; T.setLevel(2,'full');
     out.imported=LDX.debug().settings;                                  // sliders tuned in the original come across
-    out.dock=['exit','next','shift','controls'].map(function(a){return !!q('.ld-dock [data-action="'+a+'"]');});
+    out.dock=['next','shift','controls'].map(function(a){return !!q('.ld-dock [data-action="'+a+'"]');}).concat([!q('.ld-dock [data-action="exit"]')]);
     out.panelParts={worlds:ui.querySelectorAll('[data-env]').length,colours:ui.querySelectorAll('[data-color]').length,sliders:ui.querySelectorAll('[data-setting]').length,play:ui.querySelectorAll('[data-play]').length,quick:['auto','lowmotion','shuffle','clean','stats','reset','touch','save'].map(function(a){return !!q('[data-action="'+a+'"]');})};
     click('[data-action="controls"]'); out.panelOpen=LDX.debug().panelOpen; click('[data-action="close"]'); out.panelClosed=!LDX.debug().panelOpen;
     // dock: next world, Color Shift
@@ -232,7 +232,7 @@ function diff(a, b) { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math
   assert(!Gt.err, 'shaders compile with the touch effects: ' + JSON.stringify(Gt.err));
   assert.deepStrictEqual(Gt.errs, [], 'no script errors');
   assert(Gt.imported.speed === 1.4 && Gt.imported.bass === 1.5 && Gt.imported.brightness === .9 && Gt.imported.movement === .7, 'slider settings tuned in the original carry into X: ' + JSON.stringify(Gt.imported));
-  assert(Gt.dock.every(Boolean), 'dock: Exit, World, Color Shift, Controls');
+  assert(Gt.dock.every(Boolean), 'dock: World, Color Shift, Controls (the way out is the shared exit button in the corner, not a dock button)');
   assert(Gt.panelParts.worlds === 12 && Gt.panelParts.colours === 11 && Gt.panelParts.sliders === 8 && Gt.panelParts.play === 2 && Gt.panelParts.quick.every(Boolean), 'panel: worlds, colours, eight sliders, Play All, quick actions, touch switch, saved looks: ' + JSON.stringify(Gt.panelParts));
   assert(Gt.panelOpen && Gt.panelClosed, 'the controls panel opens and closes');
   assert(Gt.next[0] !== Gt.next[1] && Gt.shift[0] !== Gt.shift[1] && Gt.shift[2] === Gt.shift[1], 'Next world and Color Shift work');

@@ -68,7 +68,7 @@
   <div id="panelBox">
     <div id="panelHead">
       <div id="panelTitle"></div>
-      <div id="panelClose">✕</div>
+      <div id="panelClose" class="nx-exit" role="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
     </div>
     <div id="panelBody"></div>
   </div>
@@ -91,24 +91,11 @@
   <div id="pTop" class="pbar" aria-hidden="true"></div>
   <div id="pBottom" class="pbar" aria-hidden="true"></div>
   <div class="party-shell">
-    <header class="party-header">
-      <div class="party-brand"><span class="party-mark">N</span><span>NEXUS <b>PARTY</b><small>OBSIDIAN</small></span></div>
-      <div id="partyMediaStatus" class="party-status" data-state="disconnected"><i></i><span>MEDIA SESSION UNAVAILABLE</span></div>
-      <section class="party-player" aria-label="Now playing">
-        <div class="party-track"><div class="party-track-source">NOW PLAYING</div><div id="pSong" class="party-song">No media playing</div><div id="partyArtist" class="party-artist">Connect a media player</div></div>
-        <div class="party-transport">
-          <button id="partyPrev" class="pbtn party-icon" data-fx="prev" aria-label="Previous track">|‹</button>
-          <button id="partyToggle" class="pbtn party-icon party-play" data-fx="toggle" aria-label="Play or pause">▶</button>
-          <button id="partyNext" class="pbtn party-icon" data-fx="next" aria-label="Next track">›|</button>
-        </div>
-      </section>
-      <button id="partyAccess" class="party-access" type="button">MEDIA ACCESS</button>
-      <button class="pbtn party-exit" data-fx="exit" aria-label="Exit Party Mode">×</button>
-    </header>
+    <button id="partyExit" class="pbtn party-exit nx-exit" data-fx="exit" type="button" aria-label="Exit Party Mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 
     <section class="party-center">
       <div id="pTitle">NEXUS PARTY</div>
-      <div id="pHint">TOUCH THE ENERGY FIELD · CONNECT A MEDIA SESSION TO SYNC</div>
+      <div id="pHint">TOUCH THE ENERGY FIELD</div>
       <div class="party-experiences" role="group" aria-label="Party experience">
         <button class="party-experience active" data-experience="orb" aria-pressed="true"><b>◎</b><span>ORB EXPERIENCE</span></button>
         <button class="party-experience" data-experience="flow" aria-pressed="false"><b>≋</b><span>ENERGY FLOW</span></button>
@@ -156,7 +143,7 @@
   <div id="xpTop"></div>
   <div id="xpMid"></div>
   <div id="xpBottom"></div>
-  <div id="xpClose">✕</div>
+  <div id="xpClose" class="nx-exit" role="button" aria-label="Exit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
   <div id="xpNext" class="hidden">NEXT ▶</div>
 </div>
 

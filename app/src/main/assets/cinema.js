@@ -198,7 +198,7 @@
           '<button class="cn-rescan" id="cnRescan">↻ RESCAN</button>' +
           '<button class="cn-rescan cn-info-btn" id="cnInfoBtn" aria-label="Movie information">ⓘ</button>' +
         '</div>' +
-        '<button class="cn-nav cn-exit" id="cnExit" aria-label="Exit Cinema"><span>✕</span>EXIT</button>' +
+        '<button class="nx-exit" id="cnExit" aria-label="Exit Cinema"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
       '</header>' +
       '<nav class="cn-filters" id="cnFilters"></nav>' +
       '<div class="cn-drives" id="cnDrives"></div>' +
@@ -546,7 +546,7 @@
       '</div>' + SHEET_NAV + '</div>';
     sh.classList.remove('hidden');
   }
-  var SHEET_NAV = '<button class="cn-sheet-back" data-act="close" aria-label="Back"><span>‹</span>BACK</button><button class="cn-sheet-x" data-act="close" aria-label="Close">✕</button>';
+  var SHEET_NAV = '<button class="cn-sheet-back" data-act="close" aria-label="Back"><span>‹</span>BACK</button><button class="cn-sheet-x nx-exit" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
   function closeDetail() { if (!root) return; dropKeyboard(); S.detail = null; S.fix = null; $('cnSheet').classList.add('hidden'); }
 
   // ---- checking or correcting which film or show a title is

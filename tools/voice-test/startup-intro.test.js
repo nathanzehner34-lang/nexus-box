@@ -21,7 +21,7 @@ assert(/function playIntro\(\) \{\s*if \(window\.NexusIntro\)/.test(app) && app.
 assert(!/Nexus online|Intelligence engaged|All systems|Welcome back|tagline|slogan/i.test(intro.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), 'the intro writes no announcement or slogan on screen');
 assert(/private static boolean startupIntroShown/.test(java) && /savedInstanceState == null && !startupIntroShown/.test(java), 'the intro plays once per real start of the app');
 assert(/AssetFileDescriptor fd = getAssets\(\)\.openFd\("voice\/startup\.ogg"\)/.test(java) && /mp\.setAudioAttributes\(speechAttrs\(\)\)/.test(java) && /hold\(true\)/.test(java), 'the announcement plays as assistant speech with the music ducked');
-assert(/public boolean startupVoice\(\)/.test(java) && /public void stopStartupVoice\(\)/.test(java) && /stopStartupVoice\(\);\s*stopMeter\(\);/.test(java), 'the voice bridge exists and is released on exit');
+assert(/public boolean startupVoice\(\)/.test(java) && /public void stopStartupVoice\(\)/.test(java) && /stopStartupVoice\(\);\s*releaseVisualizer\(\);/.test(java), 'the voice bridge exists and is released on exit');
 // the recording: about six seconds of speech, phrase starts matching the timeline
 const probe = cp.spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(assets, 'voice/startup.ogg')], { encoding: 'utf8' });
 if (probe.status === 0) { const d = parseFloat(probe.stdout); assert(d > 5 && d < 8, 'the announcement is 5-8 seconds long (' + d.toFixed(2) + ' s)'); }

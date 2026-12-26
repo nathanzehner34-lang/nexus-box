@@ -41,7 +41,7 @@ window.__frames=0;window.__clock=1000;Object.defineProperty(performance,'now',{c
 window.__rafQueue=[];window.__rafId=0;window.requestAnimationFrame=fn=>{const id=++__rafId;__rafQueue.push({id,fn});return id;};
 window.cancelAnimationFrame=id=>{__rafQueue=__rafQueue.filter(item=>item.id!==id);};
 window.__stepFrames=count=>{for(let i=0;i<count;i++){__clock+=34;const q=__rafQueue.splice(0);for(const item of q){__frames++;item.fn(__clock);}}};
-window.Android={deviceMemoryGb:()=>Number(new URLSearchParams(location.search).get('memory')||2),partyMediaInfo:()=>JSON.stringify({access:true,app:'com.spotify.music',title:'Signal Bloom',artist:'Violet Arc',playing:true,canPrevious:true,canNext:true,canPlayPause:true})};
+window.__mediaAsks=0;window.Android={deviceMemoryGb:()=>Number(new URLSearchParams(location.search).get('memory')||2),partyMediaInfo:()=>{__mediaAsks++;return '{}';},nowPlaying:()=>{__mediaAsks++;return '{}';}};
 window.Nexus={_meter(){},_meterSource(){},_meterError(){}};
 HTMLCanvasElement.prototype.setPointerCapture=function(){};
 // this test counts 2D canvas drawing, so it runs the original Orbs look (still the fallback when the
@@ -65,7 +65,7 @@ try{localStorage.setItem('nexus.party.orbLook','classic');}catch(e){}
  let bg={x:20,y:20,best:-1};for(let y=26;y<520;y+=34)for(let x=26;x<940;x+=34){let nearest=1e9;for(const o of orbPoints)nearest=Math.min(nearest,Math.hypot(o.x-x,o.y-y));if(nearest>bg.best){bg={x,y,best:nearest};}}
  ev('pointerdown',6,bg.x,bg.y);ev('pointermove',6,bg.x+80,bg.y+30);ev('pointermove',6,bg.x+155,bg.y+55);ev('pointerup',6,bg.x+155,bg.y+55);await frameWait(120);const swiped=signature();
  root.classList.add('hidden');await wait(0);__stepFrames(4);const stoppedFrames=__frames;root.classList.remove('hidden');await wait(0);__stepFrames(4);const resumedFrames=__frames;
- const report={ambient,music,tapped,doubled,holding,released,dragged,swiped,frames:__frames,stoppedFrames,resumedFrames,drawOps:__drawOps,errors:__errors,song:document.getElementById('pSong').textContent,artist:document.getElementById('partyArtist').textContent,compactPlayer:!!document.querySelector('.party-player')};
+ const report={ambient,music,tapped,doubled,holding,released,dragged,swiped,frames:__frames,stoppedFrames,resumedFrames,drawOps:__drawOps,errors:__errors,banner:!!document.querySelector('.party-header,.party-player,#pSong,#partyMediaStatus'),exit:!!document.querySelector('#partyExit.nx-exit[data-fx=exit]'),mediaAsks:window.__mediaAsks};
  document.getElementById('result').textContent='PARTY_RESULT='+JSON.stringify(report);root.classList.add('hidden');
 })().catch(e=>document.getElementById('result').textContent='PARTY_ERROR='+String(e.stack||e));
 </script></body>`;
@@ -87,9 +87,9 @@ try {
   assert(report.music.hash!==report.ambient.hash,'measured bass, midrange and treble alter the rendered field');
   for(const [before,after,action] of [['music','tapped','single tap'],['tapped','doubled','double tap'],['doubled','holding','press and hold'],['holding','released','hold release'],['released','dragged','orb drag'],['dragged','swiped','background swipe']])
     assert.notStrictEqual(report[before].hash,report[after].hash,action+' changed the rendered energy field');
-  assert.strictEqual(report.song,'Signal Bloom','compact now-playing title updates from Android media metadata');
-  assert.strictEqual(report.artist,'Violet Arc','compact now-playing artist updates from Android media metadata');
-  assert(report.compactPlayer,'now-playing uses the compact Party header');
+  assert(!report.banner,'Party Mode has no banner of its own: what is playing shows in the shared music bar');
+  assert(report.exit,'Party Mode closes with the shared exit button');
+  assert.strictEqual(report.mediaAsks,0,'the Party renderer never asks the box what is playing (the music bar does)');
   assert.deepStrictEqual(report.errors,[],'Party render and gestures raise no browser errors');
   console.log('Party Mode browser rendered its audio-reactive energy field, gesture interactions, compact now-playing and visibility stop/restart in the '+memoryGb+' GB profile.');
 } finally { fs.rmSync(temp,{recursive:true,force:true}); }

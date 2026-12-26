@@ -1538,12 +1538,12 @@ void main(){
     ui.innerHTML =
       '<div class="ld-toast" aria-live="polite"></div><div class="ldx-stats"></div>' +
       '<nav class="ld-dock" aria-label="' + MODE.title + '">' +
-      '<button class="ld-exit" type="button" data-action="exit" aria-label="Exit ' + MODE.title + '">' + ICONS.exit + '<span>Exit</span></button>' +
+      '<span class="ld-dock-sp" aria-hidden="true"></span>' +
       '<div class="ld-dock-mid">' +
       '<button class="ld-next" type="button" data-action="next" aria-label="Next world"><span class="ld-k">World</span><b data-envname></b>' + ICONS.next + '</button>' +
       '<button class="ld-shift" type="button" data-action="shift" aria-label="Color Shift: next palette"><i class="ld-shift-sw" data-shiftsw></i><span class="ld-k">Color Shift</span><b data-palname></b></button>' +
       '</div>' +
-      '<button class="ld-ctl" type="button" data-action="controls" aria-label="Show ' + MODE.title + ' controls">' + ICONS.controls + '<span>Controls</span></button>' +
+      '<span class="ld-dock-end"><button class="ld-ctl" type="button" data-action="controls" aria-label="Show ' + MODE.title + ' controls">' + ICONS.controls + '<span>Controls</span></button></span>' +
       '</nav>' +
       '<section class="ld-panel ld-hidden" aria-label="' + MODE.title + ' controls">' +
       '<header><div><b>' + MODE.title + '</b><small data-now></small></div><button class="ld-x" type="button" data-action="close" aria-label="Close controls">×</button></header>' +
@@ -1611,7 +1611,7 @@ void main(){
   }
   function openPanel() { clean = false; ui.classList.remove('ld-clean'); panel.classList.remove('ld-hidden'); wake(); }
   function closePanel() { panel.classList.add('ld-hidden'); wake(); }
-  function conceal() { clean = true; ui.classList.add('ld-clean'); panel.classList.add('ld-hidden'); ui.classList.add('ld-idle'); clearTimeout(idleTimer); }
+  function conceal() { clean = true; ui.classList.add('ld-clean'); panel.classList.add('ld-hidden'); ui.classList.add('ld-idle'); clearTimeout(idleTimer); if (layer) layer.classList.add('xp-idle'); }
   function setColor(key, quiet) {
     S.color = key; D.wave = null;
     if (key !== 'auto') D.pal = key; else D.pal = pickPalette(D.world, D.pal);
@@ -1795,7 +1795,7 @@ void main(){
     var pt = WORLDS[wi].particles; if (pt) { D.sha = D.shb = pt.shape < 0 ? 0 : pt.shape; }
     govLoad(WORLDS[wi].id); sizeScene(); worldProg(wi);
     // the dock, panel and toast styles in style.css are scoped to this class
-    layer.classList.add('liquid-dreams'); var xb0 = document.getElementById('xpClose'); if (xb0) xb0.style.display = 'none';
+    layer.classList.add('liquid-dreams');   // (the way out is the same exit button as everywhere else, in the top right corner)
     buildUi();
     layer.addEventListener('pointerdown', pDown); layer.addEventListener('pointermove', pMove); layer.addEventListener('pointerup', pUp); layer.addEventListener('pointercancel', pCancel);
     cv.addEventListener('webglcontextlost', onLost); cv.addEventListener('webglcontextrestored', onRestored);
@@ -1816,7 +1816,6 @@ void main(){
     if (cv) { cv.removeEventListener('webglcontextlost', onLost); cv.removeEventListener('webglcontextrestored', onRestored); }
     teardownGl(false);
     if (cv && cv.parentNode) cv.parentNode.removeChild(cv);
-    var xb = document.getElementById('xpClose'); if (xb) xb.style.display = '';
     if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
     cv = gl = ui = panel = null; statsOn = false; clean = false;
   };
