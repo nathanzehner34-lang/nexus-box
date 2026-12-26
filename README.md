@@ -13,6 +13,8 @@ Open this link in the box's web browser and install the file:
 - Buttons: YouTube (SmartTube), Stremio, Spotify, Maps, Cinema, Party Mode, Liquid Dreams X, Hyperspace, Visuals, Environments, Phones, Live Lyrics, Night Drive, All Apps, Settings
 - Spotify stays asleep until you tap play: a music bar at the top of the home screen (and over the experiences) fades in when the screen is touched and fades out again
 - Hyperspace: an endless flight through wormholes and light tunnels, on the Liquid Dreams X engine
+- One exit button on every screen: the same round X, top right
+- Settings > What happened: the box's own record of freezes, stalls, low memory, heat and the music stopping (kept on the box)
 - Settings > Clean up box: lists the apps on the box that Nexus does not need, to remove or turn off (through Android's own confirmation screens)
 - Tap the green orb to talk to Nexus (Google Gemini, free tier; key goes in Settings on the box, never in this repo)
 

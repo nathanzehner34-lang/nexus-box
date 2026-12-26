@@ -25,7 +25,7 @@ assert(/\}, Visualizer\.getMaxCaptureRate\(\), false, true\);/.test(java) && /pr
 assert(/releaseVisualizer\(\);\s*dropListenFocus\(\);/.test(java), 'it is let go at once when Nexus leaves the screen');
 const np = java.slice(java.indexOf('public String nowPlaying() {'), java.indexOf('private String nowPlayingFresh()'));
 assert(np && !/getActiveSessions|activeController\(\)|hasMediaAccess\(\)/.test(np.replace(/if \(cached == null\)[^\n]*\n/, '')) && /refreshNowPlaying\(\)/.test(np), 'what is playing is answered from the kept copy; the asking happens on another thread');
-assert(/setWebViewRenderProcessClient/.test(java) && /unresponsiveCount >= 3 && renderer != null/.test(java) && /renderer\.terminate\(\)/.test(java), 'a screen frozen for about fifteen seconds is restarted');
+assert(/setWebViewRenderProcessClient/.test(java) && /unresponsiveCount >= 3 && renderer != null &&/.test(java) && /renderer\.terminate\(\)/.test(java), 'a screen frozen for about fifteen seconds is restarted');
 assert(/public void logEvent\(String kind, String text\)/.test(java) && /public String eventLog\(\)/.test(java) && fs.existsSync(path.join(H.root, 'app/src/main/java/com/nexus/box/BlackBox.java')), 'the recorder is there');
 assert(/TRIM_MEMORY_RUNNING_CRITICAL/.test(java) && /Nexus\._memory && Nexus\._memory\(/.test(java), 'low-memory warnings are recorded and passed to the screen');
 

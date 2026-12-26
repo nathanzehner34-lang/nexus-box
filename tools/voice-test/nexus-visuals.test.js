@@ -42,7 +42,8 @@ assert(html.includes('data-act="night"') && html.includes('data-act="party"') &&
 // ---- music feed: six bands for Visuals only, Party feed unchanged ----
 assert(java.includes('Nexus._meter6 && Nexus._meter6(') && java.includes('public void meterDetail(boolean on)') && java.includes('if (meterDetail && now - lastDetail >= 30)'), 'six-band feed is sent while Visuals asks for it');
 assert(java.includes('if (now - lastSend < 80) return;') && java.includes('Nexus._meter && Nexus._meter('), 'the original three-band feed (Party Mode, other sections) is unchanged');
-const partyMeter = java.slice(java.indexOf('private void startPartyMeter()'), java.indexOf('private void stopMeter()'));
+const partyMeter = java.slice(java.indexOf('private void wantMeter(boolean on)'), java.indexOf('private void releaseVisualizer()'));
+assert(partyMeter.length > 200, 'the shared music listener is where it is expected');
 assert(!partyMeter.includes('meterDetail = true'), 'Party Mode never turns on the detail feed');
 assert(vis.includes('A.meterDetail(true)') && vis.includes('A.meterDetail(false)'), 'Visuals turns the detail feed on and off');
 // ---- hardware discipline ----
@@ -110,7 +111,7 @@ assert((vis.match(/\.jpg'/g) || []).length <= 2 && vis.includes("THEMES[k].video
   assert.deepStrictEqual(appR.cards.map(c => c[0]), order, 'the Visuals menu lists exactly the built themes');
   assert(appR.cards.every(c => c[2]), 'every card shows a film still');
   assert(appR.xpVisible && appR.canvas >= 1 && appR.canvas <= 2 && appR.running.frames > 3 && appR.running.current === order[0], 'tapping a card starts the scene full screen with one video (' + JSON.stringify(appR.running) + ')');
-  assert(appR.barOn && /Cinematic Mix/.test(appR.bar) && /FAVOURITE/.test(appR.bar) && /EXIT/.test(appR.bar), 'tapping the screen shows the playback bar: ' + appR.bar);
+  assert(appR.barOn && /Cinematic Mix/.test(appR.bar) && /FAVOURITE/.test(appR.bar) && !/EXIT/.test(appR.bar), 'tapping the screen shows the playback bar (the way out is the shared exit button, not a bar button): ' + appR.bar);
   assert(!appR.meterDetail.includes(true), 'film visuals do not listen to the music');
   assert(!appR.after.current && appR.meterDetailAfter.includes(false) && appR.backInMenu && appR.videosAfter === 0, 'closing stops the scene, releases its videos and returns to the Visuals menu');
   console.log('Visuals: ' + order.length + ' cinematic scenes play on the hardware video path, untouched by the music, and pass the full-app run.');

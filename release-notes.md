@@ -1,33 +1,53 @@
-# Nexus update: Clean up box
+# Nexus update: one exit button, cleaner Party Mode, and a freeze recorder
 
 On the truck: open **Settings**, tap **DOWNLOAD UPDATE**, then **INSTALL**. Your settings are kept.
 
-## New: Clean up box (in Settings)
+## One exit button on every screen
 
-Open **Settings** and tap **CLEAN UP BOX**. Nexus lists the apps on the box in four groups:
+Every screen now closes with the same round **X** in the top right corner: Party Mode, Liquid Dreams X,
+Hyperspace, Night Drive, Visuals, Live Lyrics and Cinema. The menus (Settings, All Apps, Visuals, Phones,
+Environments) have the same button in the corner of the menu. The old ones are gone (the "Exit" pill in
+Liquid Dreams X and Hyperspace, "EXIT" in Cinema and Visuals, the small x in Party Mode).
 
-- **Safe to remove:** apps that were added on top of the box's factory system and that Nexus does not open.
-  Tap **REMOVE**, then **OK** on Android's question.
-- **Can be turned off:** factory apps Nexus does not use. They can not be removed, but turning one off stops
-  it running. Tap **TURN OFF**, then tap **Disable** on the screen that opens (or **Force stop** if there is
-  no Disable button), then press back.
-- **Turned off:** apps that are already off. **TURN ON** brings one back.
-- **Keep:** the apps the Nexus buttons open (YouTube / SmartTube, Stremio, Spotify, Maps, Messages) and the
-  parts the box needs (settings, Play Store, the web engine Nexus runs on, the keyboard, the backup home
-  screen, anything that looks like the link to the vehicle). These have no button.
+Over the full-screen visuals the X fades away after a few seconds, like the other controls, and comes back the
+moment the screen is touched.
 
-The biggest apps are listed first. The list updates by itself when you come back from Android's screen.
+## Party Mode: no banner
 
-Nexus never removes or turns off anything by itself: every change is confirmed on Android's own screen.
-Hidden factory pieces with no icon are not listed, because those are the parts Android needs.
+The bar across the top of Party Mode (NEXUS PARTY, SPOTIFY · PLAYING, MEDIA ACCESS) is removed. In its place is
+the same music bar as on the home screen: touch the screen and it drops in at the top with previous, play/pause,
+next and the song, then fades away.
+
+## Freezing and the music stopping
+
+What was changed, from reading the code:
+
+- **The music listener is opened once and kept.** Nexus used to open and close its link to the box's sound
+  output on every change of screen, sometimes twice. On a small box each of those can be heard as a hiccup.
+- **Nexus never opens the microphone for the visuals any more.** If it could not listen to the music it used
+  to fall back to the microphone. On a car box that can make the vehicle treat it as a voice call and silence
+  the music. Now the visuals just move on their own until the music can be heard.
+- **Asking "what is playing" no longer holds the picture still.** The screen asked the box every few seconds
+  and waited for the answer. It now gets the last known answer at once.
+- **Party Mode asks the box less.** Two of its three "what is playing" checks are gone with the banner.
+- **A frozen screen restarts itself.** If the screen stops responding for about fifteen seconds, Nexus rebuilds
+  it instead of staying stuck. The music keeps playing through it.
+
+## New: WHAT HAPPENED (in Settings)
+
+The box now writes down what it saw when something goes wrong: a freeze or stall (and on which screen), the
+screen being rebuilt, the box running out of memory, the box getting hot, and the music stopping without a
+Nexus button being pressed. Each entry has the time, the free memory and the temperature at that moment.
+
+Open **Settings**, tap **WHAT HAPPENED**. Nothing leaves the box.
 
 ## Not yet confirmed
 
-- What is actually on the truck's box, and how much memory this frees. The screen was checked on a test
-  computer with a made-up list of apps; the real list only shows on the box.
+- **The real cause of the freezing on the truck.** These changes remove things in Nexus that can cause it, but
+  none of them was seen happening on the box itself. If it freezes or the music stops again, WHAT HAPPENED
+  will say what the box saw at that moment.
+- The new screens were checked on a test computer. The Android side was compiled but not run on a box.
 
 ## Going back
 
-- An app you removed can be installed again from the Play Store. An app you turned off can be turned back on
-  from this screen.
-- The previous Nexus code is kept (`before-clean-up-box`) and can be republished as a new update.
+- The previous Nexus code is kept (`before-one-exit-button`) and can be republished as a new update.

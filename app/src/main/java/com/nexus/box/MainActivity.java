@@ -113,8 +113,10 @@ public class MainActivity extends Activity {
     private long musicQuietSince = 0, aliveSavedAt = 0;
     private int unresponsiveCount = 0;
     private long unresponsiveSince = 0;
-    private Object thermalListener;
     private int lastHeat = 0;
+    // (static: they outlive a rebuilt screen) when this run of the app began, and when it last restarted a frozen screen
+    private static final long processStartedAt = android.os.SystemClock.elapsedRealtime();
+    private static long lastSelfRestartAt = 0;
     private volatile boolean meterOn = false;
     // ---- Audio focus: while Nexus talks or listens it holds "transient" focus, which makes Spotify & co
     //      pause cleanly and resume by themselves when Nexus lets go (no volume jumps, no fake button presses).
@@ -150,7 +152,7 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { npBusy.set(false); }
     }
     // after a music button, or when Spotify says something changed: have the new answer ready for the next ask
-    private void refreshNowPlayingSoon() { ui.postDelayed(npRefresh, 450); ui.postDelayed(npRefresh, 1600); }
+    private void refreshNowPlayingSoon() { ui.postDelayed(npRefresh, 700); ui.postDelayed(npRefresh, 1900); }
     private final BroadcastReceiver spotifyReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
@@ -249,7 +251,10 @@ public class MainActivity extends Activity {
                         if (unresponsiveCount == 0) unresponsiveSince = System.currentTimeMillis();
                         unresponsiveCount++;
                         if (unresponsiveCount == 1) box.add("freeze", "The screen stopped responding", 4000);
-                        if (unresponsiveCount >= 3 && renderer != null) {
+                        // not while the box is still starting up (everything is slow then), and not over and over
+                        long up = android.os.SystemClock.elapsedRealtime();
+                        if (unresponsiveCount >= 3 && renderer != null && up - processStartedAt > 90000 && (lastSelfRestartAt == 0 || up - lastSelfRestartAt > 120000)) {
+                            lastSelfRestartAt = up;
                             box.add("freeze", "The screen was frozen for about " + Math.max(15, (System.currentTimeMillis() - unresponsiveSince) / 1000) + " seconds, so Nexus restarted it");
                             try { renderer.terminate(); } catch (Throwable ignored) {}
                         }
@@ -1053,6 +1058,7 @@ public class MainActivity extends Activity {
         pausedAt = 0;
         if (returning && appsCache == null) { ui.removeCallbacks(preloadApps); ui.postDelayed(preloadApps, 6000); }
         if (web != null) { web.onResume(); web.resumeTimers(); }
+        refreshNowPlaying();   // the kept "what is playing" answer is as old as the time spent in the other app
         js("Nexus.resumed && Nexus.resumed()");
         hideExitBubble();
     }
