@@ -2782,6 +2782,7 @@ void main(){
       layer.classList.toggle('night-drive', name === 'nightdrive');
       layer.classList.remove('nd-idle');
       $('xpClose').style.display = '';
+      wakeExit();
       size();
       XP.active = true;
       XP.current = name;
@@ -2813,6 +2814,7 @@ void main(){
       // Leaving Visuals entirely releases the shader programs, head mesh and render buffer.
       layer.classList.remove('liquid-dreams');
       layer.classList.remove('night-drive'); layer.classList.remove('nd-idle');
+      clearTimeout(exitIdle); layer.classList.remove('xp-idle');
       delete XP.ndDebug;
       $('xpClose').style.display = '';
       layer.classList.add('hidden');
@@ -2820,6 +2822,16 @@ void main(){
     }
   };
   $('xpClose').addEventListener('click', function (e) { e.stopPropagation(); XP.close(); if (window.onXpUserClose) window.onXpUserClose(); });
+  // The exit button is the same in every experience: it shows when the experience opens and on any touch,
+  // and fades away with the other controls after a few seconds so it never sits on the picture.
+  var exitIdle = 0;
+  function wakeExit() {
+    if (layer.classList.contains('xp-idle')) layer.classList.remove('xp-idle');
+    clearTimeout(exitIdle);
+    exitIdle = setTimeout(function () { if (XP.active && !layer.classList.contains('xp-idle')) layer.classList.add('xp-idle'); }, 5000);
+  }
+  layer.addEventListener('pointerdown', function () { if (XP.active) wakeExit(); }, { capture: true, passive: true });
+  layer.addEventListener('keydown', function () { if (XP.active) wakeExit(); }, true);
   window.addEventListener('resize', function () { if (XP.active) size(); });
 
 

@@ -103,6 +103,18 @@ public class MainActivity extends Activity {
     private final Runnable drivesChanged = () -> { if (cinema != null) cinema.volumesChanged(); };
     private String appsCache = null;
     private Bridge bridge;
+    // The recorder (BlackBox): what went wrong and when, readable in Settings under WHAT HAPPENED.
+    private BlackBox box;
+    private android.os.HandlerThread watchThread;
+    private volatile Handler watch;
+    private volatile boolean resumedNow = false;
+    private volatile long lastMusicCmdAt = 0;          // when a Nexus music button or voice command was last used
+    private boolean wasMusic = false, musicStopLogged = false;
+    private long musicQuietSince = 0, aliveSavedAt = 0;
+    private int unresponsiveCount = 0;
+    private long unresponsiveSince = 0;
+    private Object thermalListener;
+    private int lastHeat = 0;
     private volatile boolean meterOn = false;
     // ---- Audio focus: while Nexus talks or listens it holds "transient" focus, which makes Spotify & co
     //      pause cleanly and resume by themselves when Nexus lets go (no volume jumps, no fake button presses).
@@ -120,6 +132,25 @@ public class MainActivity extends Activity {
         @Override public void onReceive(Context c, Intent i) { labelCache = null; appsCache = null; launchCache.clear(); ui.removeCallbacks(preloadApps); ui.postDelayed(preloadApps, 3000); }
     };
     private volatile long spPos = -1, spPosAt = 0; private volatile int spLen = 0;
+    // the last "what is playing" answer, refreshed off the screen's thread (see Bridge.nowPlaying)
+    private volatile String npCache = null;
+    private volatile long npAt = 0;
+    private final java.util.concurrent.atomic.AtomicBoolean npBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final ExecutorService mediaPool = Executors.newSingleThreadExecutor();
+    private final Runnable npRefresh = this::refreshNowPlaying;
+    private void refreshNowPlaying() {
+        final Bridge b = bridge;
+        if (b == null || !npBusy.compareAndSet(false, true)) return;
+        try {
+            mediaPool.execute(() -> {
+                try { String fresh = b.nowPlayingFresh(); npCache = fresh; npAt = System.currentTimeMillis(); }
+                catch (Throwable ignored) {}
+                finally { npBusy.set(false); }
+            });
+        } catch (Throwable t) { npBusy.set(false); }
+    }
+    // after a music button, or when Spotify says something changed: have the new answer ready for the next ask
+    private void refreshNowPlayingSoon() { ui.postDelayed(npRefresh, 450); ui.postDelayed(npRefresh, 1600); }
     private final BroadcastReceiver spotifyReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
@@ -135,18 +166,20 @@ public class MainActivity extends Activity {
                 if (i.hasExtra("playbackPosition")) { spPos = i.getIntExtra("playbackPosition", 0); spPosAt = System.currentTimeMillis(); }
             }
             spTime = System.currentTimeMillis();
+            ui.postDelayed(npRefresh, 150);
         }
     };
-    private Thread meterThread = null;
     private Visualizer visualizer = null;
     // Visuals asks for a finer music feed (six bands at the Visualizer's top rate). Party Mode never sets it.
     private volatile boolean meterDetail = false;
-    private boolean visualizerDetail = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("nexus", MODE_PRIVATE);
+        box = new BlackBox(this);
+        if (!startupIntroShown) logStart();   // a new process: say how the last one ended, when the box knows
+        startWatch();
 
         // Start the recorded greeting FIRST, before the screen (WebView) is even built,
         // so the voice comes out the moment Nexus starts (in Nexus's voice).
@@ -189,6 +222,13 @@ public class MainActivity extends Activity {
             // Nexus would close (or sit on a black screen). Instead the screen is rebuilt and Nexus carries on.
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 try {
+                    boolean crashed = detail != null && detail.didCrash();
+                    if (unresponsiveCount >= 3) box.add("screen", "The screen was rebuilt after it stopped responding");
+                    else box.add("screen", crashed ? "The part of Nexus that draws the screen crashed, so the screen was rebuilt"
+                            : "Android shut down the part of Nexus that draws the screen to free memory, so the screen was rebuilt");
+                } catch (Throwable ignored) {}
+                unresponsiveCount = 0; unresponsiveSince = 0;
+                try {
                     if (view.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) view.getParent()).removeView(view);
                     view.destroy();
                 } catch (Throwable ignored) {}
@@ -197,6 +237,31 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient());
+        // A frozen screen frees itself. If the drawing process stops answering, Android tells Nexus about every
+        // five seconds. After three in a row (about fifteen seconds of a truly frozen screen) Nexus ends that
+        // process, which rebuilds the screen (see onRenderProcessGone) instead of leaving it stuck. The music
+        // is a separate app and keeps playing through it.
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                web.setWebViewRenderProcessClient(new android.webkit.WebViewRenderProcessClient() {
+                    @Override public void onRenderProcessUnresponsive(WebView view, android.webkit.WebViewRenderProcess renderer) {
+                        if (view != web || !resumedNow) return;
+                        if (unresponsiveCount == 0) unresponsiveSince = System.currentTimeMillis();
+                        unresponsiveCount++;
+                        if (unresponsiveCount == 1) box.add("freeze", "The screen stopped responding", 4000);
+                        if (unresponsiveCount >= 3 && renderer != null) {
+                            box.add("freeze", "The screen was frozen for about " + Math.max(15, (System.currentTimeMillis() - unresponsiveSince) / 1000) + " seconds, so Nexus restarted it");
+                            try { renderer.terminate(); } catch (Throwable ignored) {}
+                        }
+                    }
+                    @Override public void onRenderProcessResponsive(WebView view, android.webkit.WebViewRenderProcess renderer) {
+                        if (unresponsiveCount > 0 && unresponsiveSince > 0)
+                            box.add("freeze", "The screen came back by itself after about " + Math.max(5, (System.currentTimeMillis() - unresponsiveSince) / 1000) + " seconds");
+                        unresponsiveCount = 0; unresponsiveSince = 0;
+                    }
+                });
+            } catch (Throwable ignored) {}
+        }
         bridge = new Bridge();
         web.addJavascriptInterface(bridge, "Android");
         setContentView(web);
@@ -240,6 +305,7 @@ public class MainActivity extends Activity {
             registerReceiver(packageReceiver, pf);
             registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
+                    try { prefs.edit().putBoolean("wasFront", false).apply(); } catch (Exception ignored) {}
                     try {
                         String[] sp2 = prefs.getString("p_bye", "").split("\u0001");
                         if (sp2.length >= 3) playFile(lineFile(sp2[0], Float.parseFloat(sp2[1]), Float.parseFloat(sp2[2])), "bye");
@@ -956,6 +1022,14 @@ public class MainActivity extends Activity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        // While Nexus is on screen these are Android's warnings that the whole box is running short of memory
+        // (low, then critical). They are recorded, and the screen is told so it can lighten its load.
+        if (resumedNow && (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)) {
+            boolean critical = level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
+            try { box.add(critical ? "memory-critical" : "memory", critical ? "The box is almost out of memory: Android starts closing apps at this point (this is when the music or the screen can stop)" : "The box is running low on memory", 30000); } catch (Throwable ignored) {}
+            js("Nexus._memory && Nexus._memory(" + (critical ? 2 : 1) + ")");
+        }
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
                 || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             ui.removeCallbacks(preloadApps);
@@ -964,8 +1038,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        try { box.add("memory-critical", "The box is out of memory: Android is closing apps to keep going", 30000); } catch (Throwable ignored) {}
+        js("Nexus._memory && Nexus._memory(2)");
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        resumedNow = true;
+        try { prefs.edit().putBoolean("wasFront", true).putLong("aliveAt", System.currentTimeMillis()).apply(); } catch (Exception ignored) {}
         boolean returning = pausedAt != 0;
         pausedAt = 0;
         if (returning && appsCache == null) { ui.removeCallbacks(preloadApps); ui.postDelayed(preloadApps, 6000); }
@@ -1056,8 +1139,10 @@ public class MainActivity extends Activity {
     protected void onPause() {
         // Stop all drawing and timers while another app (SmartTube, Stremio...) is on screen.
         pausedAt = System.currentTimeMillis();
+        resumedNow = false; wasMusic = false; musicQuietSince = 0; unresponsiveCount = 0; unresponsiveSince = 0;
+        try { prefs.edit().putBoolean("wasFront", false).apply(); } catch (Exception ignored) {}
         js("Nexus.paused && Nexus.paused()");
-        stopMeter();
+        releaseVisualizer();
         dropListenFocus();
         audioHolds = 0;
         ui.removeCallbacks(releaseFocusRunnable);
@@ -1089,7 +1174,8 @@ public class MainActivity extends Activity {
         try { if (updateReceiver != null) unregisterReceiver(updateReceiver); } catch (Exception ignored) {}
         if (tts != null) tts.shutdown();
         stopStartupVoice();
-        stopMeter();
+        releaseVisualizer();
+        stopWatch();
         try { unregisterReceiver(spotifyReceiver); } catch (Exception ignored) {}
         try { unregisterReceiver(packageReceiver); } catch (Exception ignored) {}
         try { unregisterReceiver(driveReceiver); } catch (Exception ignored) {}
@@ -1102,6 +1188,7 @@ public class MainActivity extends Activity {
         try { if (spotifyWarm != null) spotifyWarm.disconnect(); } catch (Exception ignored) {}
         pool.shutdownNow();
         aiPool.shutdownNow();
+        mediaPool.shutdownNow();
         if (phones != null) phones.stop();
         super.onDestroy();
     }
@@ -1453,12 +1540,30 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ---------- Party meter (listens to the music in the cab) ----------
+    // ---------- Music meter (follows the music the box is playing) ----------
+    // One playback Visualizer serves every screen that follows the music: Party Mode, Liquid Dreams X,
+    // Hyperspace, Night Drive and the Visuals. It is opened once and kept while Nexus is on screen. Opening and
+    // closing it on every change of screen re-plumbs the box's sound output each time, which small boxes can
+    // let through as a hiccup in the music. A screen that stops listening simply stops being sent the numbers;
+    // the Visualizer itself is let go twenty seconds later, or at once when Nexus leaves the screen.
+    // It never falls back to the microphone: on a car box, opening the microphone can make the vehicle treat
+    // it as a voice call and silence the music. With no music signal the visuals move on their own.
+    // (All of this runs on the main thread.)
+
+    private boolean meterFailLogged = false;
+    private final Runnable meterRelease = this::releaseVisualizer;
+    private final Runnable meterRetry = new Runnable() {
+        @Override public void run() {
+            ui.removeCallbacks(this);
+            if (!meterOn || visualizer != null || !resumedNow) return;
+            if (startVisualizer()) js("Nexus._meterSource && Nexus._meterSource('music')");
+            else ui.postDelayed(this, 3000);
+        }
+    };
 
     private boolean startVisualizer() {
         // Listens to the music the box itself is playing (no microphone, so the music isn't turned down).
         try {
-            visualizerDetail = meterDetail;
             Visualizer v = new Visualizer(0);
             v.setEnabled(false);
             int[] range = Visualizer.getCaptureSizeRange();
@@ -1468,6 +1573,7 @@ public class MainActivity extends Activity {
                 long lastSend = 0, lastDetail = 0;
                 @Override public void onWaveFormDataCapture(Visualizer vis, byte[] wave, int rate) {}
                 @Override public void onFftDataCapture(Visualizer vis, byte[] fft, int rate) {
+                    if (!meterOn) return;   // kept open, but no screen is listening right now
                     long now = System.currentTimeMillis();
                     if (meterDetail && now - lastDetail >= 30) { lastDetail = now; sendDetail(fft, rate); }
                     if (now - lastSend < 80) return;
@@ -1488,12 +1594,15 @@ public class MainActivity extends Activity {
                     bass /= 6.0; mid /= Math.max(1, midBins); high /= Math.max(1, highBins); all /= 64.0;
                     js("Nexus._meter && Nexus._meter(" + String.format(Locale.US, "%.4f", all) + "," + String.format(Locale.US, "%.4f", bass) + "," + String.format(Locale.US, "%.4f", mid) + "," + String.format(Locale.US, "%.4f", high) + ")");
                 }
-            }, visualizerDetail ? Visualizer.getMaxCaptureRate() : Math.min(Visualizer.getMaxCaptureRate(), 12000), false, true);
+            // always at the Visualizer's top rate, so asking for the finer six-band feed never has to reopen it
+            }, Visualizer.getMaxCaptureRate(), false, true);
             v.setEnabled(true);
             visualizer = v;
+            meterFailLogged = false;
             return true;
         } catch (Throwable t) {
             visualizer = null;
+            if (!meterFailLogged) { meterFailLogged = true; try { box.add("meter", "Nexus could not listen to the music for the visuals (" + t.getClass().getSimpleName() + "): they move on their own until it can", 60000); } catch (Throwable ignored) {} }
             return false;
         }
     }
@@ -1519,77 +1628,147 @@ public class MainActivity extends Activity {
         js(sb.append(')').toString());
     }
 
-    private void setMeterDetail(boolean on) {
-        if (meterDetail == on) return;
-        meterDetail = on;
-        // a running Visualizer keeps its capture rate, so restart it to pick up the faster rate. The restart
-        // reopens the playback Visualizer only: it never falls back to the microphone (Party Mode relies on that).
-        if (on && meterOn && visualizer != null && !visualizerDetail) {
-            stopMeter();
-            if (startVisualizer()) { meterOn = true; js("Nexus._meterSource && Nexus._meterSource('music')"); }
-            else { js("Nexus._meterSource && Nexus._meterSource('unavailable')"); js("Nexus._meterError && Nexus._meterError('playback')"); }
-        }
-    }
+    private void setMeterDetail(boolean on) { meterDetail = on; }
 
-    private void startMeter() {
-        if (meterOn) return;
+    // A screen starts or stops following the music.
+    private void wantMeter(boolean on) {
+        ui.removeCallbacks(meterRelease);
+        ui.removeCallbacks(meterRetry);
+        if (!on) {
+            meterOn = false;
+            if (visualizer != null) ui.postDelayed(meterRelease, 20000);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             js("Nexus._meterError && Nexus._meterError('permission')");
             return;
         }
         meterOn = true;
-        if (startVisualizer()) { js("Nexus._meterSource && Nexus._meterSource('music')"); return; }
-        js("Nexus._meterSource && Nexus._meterSource('mic')");
-        meterThread = new Thread(() -> {
-            int rate = 22050;
-            int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            AudioRecord rec = null;
-            try {
-                rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 4096));
-                rec.startRecording();
-                short[] buf = new short[1024];
-                long lastSend = 0;
-                while (meterOn) {
-                    int n = rec.read(buf, 0, buf.length);
-                    if (n <= 0) continue;
-                    double sum = 0;
-                    for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
-                    double rms = Math.sqrt(sum / n) / 32768.0;
-                    long now = System.currentTimeMillis();
-                    if (now - lastSend > 80) {
-                        lastSend = now;
-                        js("Nexus._meter && Nexus._meter(" + String.format(Locale.US, "%.4f", rms) + ")");
-                    }
-                }
-            } catch (Exception e) {
-                js("Nexus._meterError && Nexus._meterError('mic')");
-            } finally {
-                try { if (rec != null) { rec.stop(); rec.release(); } } catch (Exception ignored) {}
-            }
-        });
-        meterThread.start();
+        if (visualizer != null || startVisualizer()) { js("Nexus._meterSource && Nexus._meterSource('music')"); return; }
+        js("Nexus._meterSource && Nexus._meterSource('unavailable')");
+        js("Nexus._meterError && Nexus._meterError('playback')");
+        ui.postDelayed(meterRetry, 3000);   // the sound output may not be up yet (music still asleep): keep trying quietly
     }
 
-    // Party Mode follows device playback only. It never falls back to microphone capture,
-    // which would light Android's microphone privacy indicator during ordinary playback.
-    private void startPartyMeter() {
-        if (meterOn && visualizer != null) return;
-        stopMeter();
-        if (startVisualizer()) {
-            meterOn = true;
-            js("Nexus._meterSource && Nexus._meterSource('music')");
-        } else {
-            js("Nexus._meterSource && Nexus._meterSource('unavailable')");
-            js("Nexus._meterError && Nexus._meterError('playback')");
-        }
-    }
-
-    private void stopMeter() {
+    private void releaseVisualizer() {
+        ui.removeCallbacks(meterRelease);
+        ui.removeCallbacks(meterRetry);
         meterOn = false;
         if (visualizer != null) {
             try { visualizer.setEnabled(false); visualizer.release(); } catch (Throwable ignored) {}
             visualizer = null;
         }
+    }
+
+    // ---------- The recorder's watchers ----------
+
+    private static String exitReason(int reason) {
+        switch (reason) {
+            case 3: return "Android closed Nexus because the box ran out of memory";
+            case 4: return "Nexus crashed";
+            case 5: return "Nexus crashed in the box's graphics or system code";
+            case 6: return "Nexus stopped responding and Android closed it";
+            case 2: return "the system ended Nexus";
+            case 9: return "Android closed Nexus for using too much of the box";
+            case 10: case 11: return "Nexus was closed from Android's own screens";
+            case 12: return "a part of the system Nexus depends on stopped";
+            case 16: return "Nexus was updated";
+            default: return "";
+        }
+    }
+
+    // On a new start of the app: how did the last run end? Android 11 and newer keep the real reason. Older
+    // boxes do not, so there Nexus notes whether it was on screen when it last ran and whether the box has
+    // been switched off since (a truck that was turned off is not a crash).
+    private void logStart() {
+        String why = "";
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                List<android.app.ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 4);
+                long seen = prefs.getLong("exitSeen", 0);
+                for (android.app.ApplicationExitInfo e : list) {
+                    if (!getPackageName().equals(e.getProcessName())) continue;   // the main app, not the drawing process
+                    if (e.getTimestamp() > seen) {
+                        why = exitReason(e.getReason());
+                        prefs.edit().putLong("exitSeen", e.getTimestamp()).apply();
+                    }
+                    break;
+                }
+            } else if (prefs.getBoolean("wasFront", false)) {
+                long alive = prefs.getLong("aliveAt", 0);
+                long bootedAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
+                if (alive > 0 && bootedAt < alive) why = "Nexus was closed while it was on screen (it crashed, or Android closed it)";
+            }
+        } catch (Throwable ignored) {}
+        if (!why.isEmpty()) box.add("start", "Nexus started again. Before that: " + why);
+        try { prefs.edit().putBoolean("wasFront", false).apply(); } catch (Exception ignored) {}
+    }
+
+    private final Runnable watchTick = new Runnable() {
+        @Override public void run() {
+            Handler h = watch;
+            if (h == null) return;
+            try {
+                if (resumedNow) {
+                    final long now = System.currentTimeMillis();
+                    // 1. Is the main part of Nexus being held up? (a note posted to it should run at once)
+                    final long sent = android.os.SystemClock.uptimeMillis();
+                    ui.post(() -> {
+                        long late = android.os.SystemClock.uptimeMillis() - sent;
+                        if (late > 2000 && resumedNow) box.add("held", "Nexus was held up for " + String.format(Locale.US, "%.1f", late / 1000.0) + " seconds (the box was too busy to answer)", 5000);
+                    });
+                    // 2. Did the music stop without a Nexus button? (not while Nexus is talking or listening)
+                    boolean music = false;
+                    try { music = ((AudioManager) getSystemService(Context.AUDIO_SERVICE)).isMusicActive(); } catch (Throwable ignored) {}
+                    if (music) { wasMusic = true; musicQuietSince = 0; musicStopLogged = false; }
+                    else if (wasMusic) {
+                        if (musicQuietSince == 0) musicQuietSince = now;
+                        boolean ours = now - lastMusicCmdAt < 15000 || hasFocus || listenFocus || audioHolds > 0;
+                        if (ours) { wasMusic = false; musicQuietSince = 0; }
+                        else if (now - musicQuietSince >= 8000 && !musicStopLogged) {
+                            musicStopLogged = true; wasMusic = false;
+                            String state = "";
+                            try {
+                                if (hasMediaAccess()) {
+                                    MediaController c = activeController();
+                                    if (c == null) state = ". The music app is no longer running: Android closed it";
+                                    else state = ". The music app is still open and shows as paused";
+                                }
+                            } catch (Throwable ignored) {}
+                            box.add("music", "The music stopped and no Nexus button was pressed" + state);
+                        }
+                    }
+                    // 3. The box getting hot (it slows itself down when it does)
+                    int heat = box.heat();
+                    if (heat != lastHeat) {
+                        if (heat >= 2 && heat > lastHeat) box.add("heat", heat >= 3 ? "The box is very hot and is slowing itself down to cool off" : "The box is running hot", 60000);
+                        else if (heat < 2 && lastHeat >= 2) box.add("heat", "The box has cooled down again", 60000);
+                        lastHeat = heat;
+                    }
+                    // 4. A note that Nexus was alive and on screen (older boxes: how the last run ended)
+                    if (now - aliveSavedAt > 60000) { aliveSavedAt = now; prefs.edit().putLong("aliveAt", now).apply(); }
+                }
+            } catch (Throwable ignored) {}
+            h.postDelayed(this, 3000);
+        }
+    };
+    private void startWatch() {
+        try {
+            if (watchThread != null) return;
+            watchThread = new android.os.HandlerThread("nexus-watch", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            watchThread.start();
+            watch = new Handler(watchThread.getLooper());
+            lastHeat = box.heat();
+            watch.postDelayed(watchTick, 5000);
+        } catch (Throwable ignored) {}
+    }
+    private void stopWatch() {
+        try {
+            Handler h = watch; watch = null;
+            if (h != null) h.removeCallbacksAndMessages(null);
+            if (watchThread != null) { watchThread.quitSafely(); watchThread = null; }
+        } catch (Throwable ignored) {}
     }
 
     // ---------- Music control (Spotify etc.) ----------
@@ -2168,8 +2347,27 @@ public class MainActivity extends Activity {
             ui.post(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show());
         }
 
+        // What is playing. The screen asks this every few seconds, and it used to wait for the answer while
+        // Nexus asked Android's media service four or five questions in a row: on a busy box that held the
+        // picture still. Now the screen gets the last known answer at once, and a background thread brings
+        // it up to date for next time. The song position is moved on by the time that has passed.
         @JavascriptInterface
         public String nowPlaying() {
+            long now = System.currentTimeMillis();
+            String cached = npCache;
+            if (cached == null) { cached = nowPlayingFresh(); npCache = cached; npAt = System.currentTimeMillis(); return cached; }
+            if (now - npAt > 1000) refreshNowPlaying();
+            try {
+                long age = now - npAt;
+                if (age > 50 && cached.contains("\"pos\"")) {
+                    JSONObject o = new JSONObject(cached);
+                    if (o.optBoolean("playing", false)) { o.put("pos", o.optLong("pos", 0) + age); return o.toString(); }
+                }
+            } catch (Throwable ignored) {}
+            return cached;
+        }
+
+        private String nowPlayingFresh() {
             if (!hasMediaAccess()) {
                 try {
                     JSONObject o = new JSONObject();
@@ -2257,6 +2455,8 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void media(String action) {
+            lastMusicCmdAt = System.currentTimeMillis();
+            refreshNowPlayingSoon();
             ui.post(() -> {
                 cancelBootMusic();   // the driver is using the music controls: start-up music stops trying
                 MediaController c = activeController();
@@ -2302,7 +2502,7 @@ public class MainActivity extends Activity {
         // Start the music where it left off (the Nexus play buttons). Spotify may be fully asleep, so this
         // presses play now and keeps at it until Spotify is really playing (see startBootMusic).
         @JavascriptInterface
-        public void musicResume() { ui.post(() -> { resumeMusic(); startBootMusic(); }); }
+        public void musicResume() { refreshNowPlayingSoon(); ui.post(() -> { resumeMusic(); startBootMusic(); }); }
 
         @JavascriptInterface
         public boolean isMusicActive() {
@@ -2318,12 +2518,12 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void meter(boolean on) { if (on) startMeter(); else { meterDetail = false; stopMeter(); } }
+        public void meter(boolean on) { ui.post(() -> { if (!on) meterDetail = false; wantMeter(on); }); }
         @JavascriptInterface
-        public void meterDetail(boolean on) { setMeterDetail(on); }
+        public void meterDetail(boolean on) { ui.post(() -> setMeterDetail(on)); }
 
         @JavascriptInterface
-        public void partyMeter(boolean on) { if (on) startPartyMeter(); else stopMeter(); }
+        public void partyMeter(boolean on) { ui.post(() -> wantMeter(on)); }
 
         @JavascriptInterface
         public String getLocation() {
@@ -2352,6 +2552,16 @@ public class MainActivity extends Activity {
                 return region.isEmpty() ? town : town + ", " + region;
             } catch (Exception e) { return ""; }
         }
+
+        // ---- The recorder (Settings > WHAT HAPPENED) ----
+        @JavascriptInterface
+        public void logEvent(String kind, String text) {
+            try { if (box != null && kind != null) box.add(kind.length() > 24 ? kind.substring(0, 24) : kind, text, 3000); } catch (Throwable ignored) {}
+        }
+        @JavascriptInterface
+        public String eventLog() { try { return box == null ? "{\"events\":[]}" : box.json(version()); } catch (Throwable t) { return "{\"events\":[]}"; } }
+        @JavascriptInterface
+        public void clearEventLog() { try { if (box != null) box.clear(); } catch (Throwable ignored) {} }
 
         @JavascriptInterface
         public String version() {

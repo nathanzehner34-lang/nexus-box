@@ -115,8 +115,7 @@ button { font: inherit; color: inherit; }
 #panelHead { display: flex; justify-content: space-between; align-items: center; padding: var(--nx-pad) calc(var(--nx-pad) * 1.6); border-bottom: 1px solid var(--nx-line); }
 #panelTitle { font-size: var(--fs-title); font-weight: 300; letter-spacing: .14em; color: #fff; }
 #panelTitle::before { content: ''; display: inline-block; width: .5em; height: .5em; margin-right: .8em; border-radius: 50%; background: var(--nx-accent); vertical-align: .12em; }
-#panelClose { display: grid; place-items: center; width: var(--nx-tap); height: var(--nx-tap); border-radius: 50%; border: 1px solid var(--nx-line); background: var(--nx-glass-hi); font-size: 20px; color: var(--nx-ink-2); transition: background var(--nx-fast); }
-#panelClose:active { background: var(--nx-glass-press); color: #fff; }
+/* #panelClose: the shared exit button (.nx-exit, at the end of this file) */
 #panelBody { flex: 1; overflow-y: auto; padding: calc(var(--nx-pad) * 1.6); font-size: var(--fs-body); line-height: 1.55; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
 @keyframes nxFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes nxRise { from { opacity: 0; transform: translateY(1.5vh) scale(.985); } to { opacity: 1; transform: none; } }
@@ -260,25 +259,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 .party-shell { position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;justify-content:space-between;
   padding:2.1vh 2.4vw 2.2vh;pointer-events:none; }
 .party-shell button { pointer-events:auto;font:inherit;color:inherit; }
-.party-header { display:flex;align-items:center;gap:1.4vw;min-height:7vh;padding:.65vh 1vw .65vh 1.3vw;
-  border:1px solid rgba(180,215,255,.13);border-radius:1.5vmin;
-  background:rgba(7,12,20,.86);box-shadow:0 1vh 2.5vh rgba(0,0,0,.35); }
-.party-brand { display:flex;align-items:center;gap:.85vw;color:#e8f7ff;font-size:2.5vmin;font-weight:700;letter-spacing:.35vmin;white-space:nowrap; }
-.party-brand b { color:#8cfaff;font-weight:800; }
-.party-brand small { display:block;margin-top:.2vh;color:#8a9caf;font-size:1.15vmin;letter-spacing:.72vmin; }
-.party-mark { display:grid;place-items:center;width:4.5vmin;height:4.5vmin;border:1px solid rgba(100,234,255,.68);border-radius:50%;
-  color:#d9ffff;font-size:2.5vmin;box-shadow:0 0 1.8vmin rgba(28,224,255,.3); }
-.party-status { display:flex;align-items:center;gap:.8vw;margin-left:auto;color:#91a7be;font:600 clamp(10px,1.55vmin,16px) monospace;letter-spacing:.18vmin; }
-.party-status i { width:.9vmin;height:.9vmin;border-radius:50%;background:#526779;box-shadow:0 0 1vmin currentColor; }
-.party-status[data-state="playing"] { color:#8bfff0; }
-.party-status[data-state="playing"] i { background:#38ffe0;animation:party-status-pulse 1.4s ease-in-out infinite; }
-.party-status[data-state="paused"] { color:#b8a5ff; }
-.party-status[data-state="paused"] i { background:#9874ff; }
-@keyframes party-status-pulse { 50% { opacity:.45; } }
-.party-access,.party-exit { min-height:4.3vh;border:1px solid rgba(170,204,238,.18);border-radius:1vmin;background:#0b111a;color:#c6d8e8!important;
-  padding:.7vh 1vw;font-size:clamp(10px,1.4vmin,15px)!important;letter-spacing:.12vmin; }
-.party-access:active,.party-icon:active,.party-action:active { transform:scale(.96); }
-.party-exit { width:4.3vh;height:4.3vh;padding:0;border-radius:50%;font-size:3vmin!important; }
+.party-action:active { transform:scale(.96); }
 .party-center { position:absolute;top:13.2vh;left:0;right:0;z-index:2;text-align:center;pointer-events:none; }
 #pTitle { color:#eaffff;font-size:3.1vmin;font-weight:800;letter-spacing:.82vmin;text-shadow:0 0 2vmin rgba(var(--party-rgb),.55); }
 #pHint { margin:.8vh auto 0;color:rgba(210,231,245,.74);font:600 1.2vmin monospace;letter-spacing:.16vmin; }
@@ -286,15 +267,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 .party-mode { min-width:8vw;padding:.85vh .72vw;border:1px solid rgba(163,205,235,.2);border-radius:99px;background:rgba(4,8,14,.86);
   color:#a9c4d9!important;font-size:clamp(10px,1.35vmin,15px)!important;font-weight:800!important;letter-spacing:.12vmin;transition:background .2s,color .2s,border-color .2s,transform .2s; }
 .party-mode.active { color:#f4ffff!important;border-color:rgba(var(--party-rgb),.9);background:rgba(var(--party-rgb),.19);box-shadow:0 0 1.8vmin rgba(var(--party-rgb),.42); }
-.party-player { position:static;z-index:auto;display:flex;align-items:center;gap:.9vw;min-width:0;max-width:31vw;flex:0 1 31vw;margin-left:1vw;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none; }
-.party-track { min-width:0;flex:1; }
-.party-track-source { color:#87a5be;font:700 clamp(9px,1.05vmin,12px) monospace;letter-spacing:.16vmin; }
-.party-song { overflow:hidden;margin-top:.22vh;color:#f2fbff;font-size:clamp(11px,1.65vmin,18px);font-weight:800;white-space:nowrap;text-overflow:ellipsis; }
-.party-artist { overflow:hidden;margin-top:.12vh;color:#a7bfd2;font-size:clamp(10px,1.25vmin,14px);white-space:nowrap;text-overflow:ellipsis; }
-.party-transport { display:flex;gap:.3vw;align-items:center;flex:0 0 auto; }
-.party-icon { width:3.7vh;height:3.7vh;min-width:26px;min-height:26px;border:1px solid rgba(174,208,239,.2);border-radius:50%;background:rgba(8,15,25,.72);font-size:1.55vmin;color:#d3eaff!important; }
-.party-icon:disabled { opacity:.28; }
-.party-play { width:4.1vh;height:4.1vh;color:#efffff!important;border-color:rgba(var(--party-rgb),.75);background:rgba(var(--party-rgb),.16);font-size:1.75vmin; }
 .party-dock { position:absolute;left:2.4vw;right:2.4vw;bottom:2.2vh;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:2vw;min-height:7.5vh; }
 .party-atmospheres,.party-actions { display:flex;align-items:center;gap:.65vw; }
 .party-atmospheres { padding:.85vh .9vw;border:1px solid rgba(180,208,236,.16);border-radius:1.3vmin;background:rgba(6,10,17,.9); }
@@ -352,15 +324,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 @media (max-width:700px){.party-atmospheres>span{display:none}.party-preset{padding-inline:.62vw}}
 @media (max-width:700px) {
  .party-shell { padding:1.4vh 2vw; }
- .party-header { min-height:6vh;gap:.7vw;padding:.5vh .7vw; }
- .party-brand small { display:none; }
- .party-status span { display:none; }
- .party-status { font-size:clamp(9px,1.35vmin,13px); }
- .party-access { font-size:clamp(9px,1.25vmin,12px)!important; }
- .party-player { max-width:38vw;flex-basis:38vw;gap:.5vw;margin-left:.2vw; }
- .party-track-source { display:none; }
- .party-transport { gap:.18vw; }
- .party-icon { min-width:23px;min-height:23px; }
  .party-dock { left:2vw;right:2vw;gap:1vw; }
  .party-atmospheres { gap:.45vw;padding:.7vh .5vw; }
  .party-atmospheres>span { font-size:clamp(9px,1.15vmin,12px); }
@@ -377,8 +340,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
    rail on the right (Orb Experience), the visual modes float low in the centre, colour and actions stay
    in the dock. Everything is frosted glass; after a few seconds without a touch the controls fade away
    (#party.party-idle) and the next touch brings them back. */
-#party .party-header { background:linear-gradient(180deg,rgba(9,14,24,.72),rgba(6,10,18,.55));border-color:rgba(190,220,255,.10);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 1.2vh 3vh rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05); }
 #party .party-shell > *, #party .party-center > * { transition:opacity .6s ease, transform .6s ease; }
 #party .party-center { position:absolute;inset:0;top:0;pointer-events:none; }
 #party #pTitle { display:none; }
@@ -410,7 +371,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 #party .party-preset, #party .party-action { transition:background .3s,color .3s,border-color .3s,box-shadow .3s,transform .15s; }
 #party .party-preset:active, #party .party-mode:active, #party .party-backdrop:active { transform:scale(.95); }
 /* idle: the controls fade away and leave only the visuals */
-#party.party-idle .party-header, #party.party-idle .party-dock, #party.party-idle .party-experiences, #party.party-idle .party-modes,
+#party.party-idle .party-exit, #party.party-idle .party-dock, #party.party-idle .party-experiences, #party.party-idle .party-modes,
 #party.party-idle .party-backdrops, #party.party-idle #pHint, #party.party-idle .party-flow-caption, #party.party-idle .party-ink-caption { opacity:0;pointer-events:none!important; }
 #party.party-idle .party-shell button { pointer-events:none!important; }
 #party.party-idle .party-experiences { transform:translate(-2vw,-50%); }
@@ -427,7 +388,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 #xpMid { position: absolute; left: 0; right: 0; top: 40%; text-align: center; font-size: 6vmin; letter-spacing: 1vmin; color: #fff; font-weight: 700; }
 #xpBottom { position: absolute; left: 3vw; right: 3vw; bottom: 4vh; text-align: center; font-size: 2.8vmin; letter-spacing: .3vmin; color: #cfe3ff; }
 #xpTop, #xpMid, #xpBottom { z-index: 2; }
-#xpClose { position: absolute; right: 2vw; top: 2vh; font-size: 6vmin; color: rgba(255,255,255,.7); padding: 1vmin 2vmin; z-index: 5; }
 
 /* Webcam Wall */
 #camwall { position: absolute; left: 0; right: 0; top: 7vh; bottom: 0; display: flex; flex-direction: column; padding: 0 1.2vw 1vh; z-index: 2; }
@@ -532,8 +492,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
   background: radial-gradient(circle at 30% 25%, rgba(255,255,255,.16), rgba(255,255,255,.03) 60%); border: 1px solid var(--nx-line); }
 .fav { position: absolute; top: .6vmin; right: .8vmin; font-size: 3.2vmin; color: rgba(255,255,255,.4); padding: .6vmin; line-height: 1; }
 .fav.on { color: #ffd979; text-shadow: 0 0 1vmin rgba(255,217,121,.6); }
-#xpClose { position: absolute; right: 2vw; top: 2vh; z-index: 5; display: grid; place-items: center; width: 54px; height: 54px; padding: 0; border-radius: 50%; font-size: 22px;
-  color: rgba(255,255,255,.85); background: rgba(8,10,20,.45); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 #xpNext { position: absolute; right: 2vw; bottom: 3vh; z-index: 5; display: flex; align-items: center; min-height: 48px; padding: 0 1.6em; border-radius: var(--nx-r-pill);
   font-size: var(--fs-label); letter-spacing: .16em; color: #fff; background: rgba(8,10,20,.5); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .hlist { display: flex; flex-direction: column; gap: .8vmin; }
@@ -629,7 +587,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 #xp.liquid-dreams .ld-next .ld-k{grid-column:1}#xp.liquid-dreams .ld-next b{grid-column:1}#xp.liquid-dreams .ld-next svg{grid-column:2;grid-row:1/3;margin-left:.6em}
 #xp.liquid-dreams .ld-shift{display:grid!important;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:.8em;border-color:rgba(255,140,230,.32)!important}
 #xp.liquid-dreams .ld-shift-sw{grid-row:1/3;width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 0 14px rgba(255,140,230,.25);transition:background .8s ease}
-#xp.liquid-dreams .ld-exit{border-color:rgba(255,255,255,.22)!important}
+#xp.liquid-dreams .ld-dock-sp,#xp.liquid-dreams .ld-dock-end{flex:1 1 0;display:flex;justify-content:flex-end;min-width:0}
 #xp.liquid-dreams .ld-ui.ld-idle .ld-dock{opacity:.32}
 #xp.liquid-dreams .ld-ui.ld-idle .ld-track{opacity:.4}
 #xp.liquid-dreams .ld-ui.ld-clean .ld-dock{opacity:.22}
@@ -675,7 +633,6 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 #vxBar .vx-ctl[data-vxc=prev], #vxBar .vx-ctl[data-vxc=next] { min-width: 64px; font-size: clamp(18px, 3vmin, 26px); }
 #vxBar .vx-ctl.on { color: #fff; border-color: rgba(116,232,255,.7); background: rgba(80,190,255,.16); }
 #vxBar .vx-fav.on { color: #ffd979; border-color: rgba(255,217,121,.6); background: rgba(255,217,121,.12); }
-#vxBar .vx-exit { color: #ffd6e8; border-color: rgba(255,140,200,.4); }
 #vxBar .vx-list { display: flex; gap: .5vw; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; min-width: 0; }
 #vxBar .vx-list::-webkit-scrollbar { display: none; }
 #vxBar .vx-list button { min-height: 48px; border-color: transparent; background: transparent; font-weight: 600; }
@@ -724,7 +681,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 /* navigation: Back, Home and Exit are big labelled pills, the same on every Cinema screen */
 .cn-nav { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 56px; min-width: 56px; padding: 0 20px 0 14px; border-radius: var(--nx-r-pill); border: 1px solid var(--nx-line-strong); background: var(--nx-glass-hi); color: var(--nx-ink); font-weight: 700; letter-spacing: .1em; font-size: var(--fs-label); }
 .cn-nav span { font-size: 30px; line-height: 1; margin-top: -3px; }
-.cn-nav.cn-exit span, .cn-nav.cn-home span { font-size: 20px; margin-top: 0; }
+.cn-nav.cn-home span { font-size: 20px; margin-top: 0; }
 .cn-nav:active, .cn-tool:active, .cn-rescan:active, .cn-primary:active, .cn-ghost:active, .cn-sheet-back:active, .cn-sheet-x:active { transform: scale(.95); filter: brightness(1.25); }
 .cn-brand { flex: 1; min-width: 0; font-size: var(--fs-title); letter-spacing: .32em; color: var(--nx-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 12px 0; }
 .cn-brand.link { cursor: pointer; }
@@ -827,7 +784,7 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
 .cn-where b { color: var(--nx-ink-2); }
 .cn-acts { display: flex; gap: 12px; flex-wrap: wrap; }
 .cn-offline-msg { padding: 14px 18px; border-radius: var(--nx-r); background: rgba(255,179,107,.1); color: #ffcf9e; font-size: var(--fs-body); }
-.cn-sheet-x { position: absolute; top: 12px; right: 12px; width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.6); font-size: 20px; }
+.cn-sheet-x { position: absolute; top: 12px; right: 12px; }
 .cn-sheet-back { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 8px; height: 56px; padding: 0 20px 0 14px; border-radius: var(--nx-r-pill); border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.6); font-weight: 700; letter-spacing: .1em; font-size: var(--fs-label); }
 .cn-sheet-back span { font-size: 30px; line-height: 1; margin-top: -3px; }
 .cn-next { margin-top: 12px; }
@@ -891,9 +848,37 @@ html.nx-lite #panelBox { background: linear-gradient(165deg, rgba(255,255,255,.0
    boxes start without it; stronger ones drop it if Party Mode ever runs slow. The panels are a little more
    solid instead, so the controls read the same. */
 html.nx-noblur * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-html.nx-noblur #party .party-header { background: linear-gradient(180deg, rgba(11,17,29,.86), rgba(7,12,21,.76)); }
 html.nx-noblur #party .party-experiences, html.nx-noblur #party .party-modes, html.nx-noblur #party .party-backdrops,
 html.nx-noblur #party .party-atmospheres, html.nx-noblur #party .party-actions { background: rgba(7,12,21,.74); }
 html.nx-noblur #xp.liquid-dreams .ld-dock button { background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02)), rgba(10,12,24,.68); }
 html.nx-noblur #nxMusic { background: rgba(10,12,22,.8); }
-#party.party-idle .party-status i { animation: none; }
+
+/* ---------- One exit button everywhere ----------
+   Every screen closes with the same round X: same size, same look, top right. Party Mode, Liquid Dreams X,
+   Hyperspace, Night Drive, Visuals, Live Lyrics and Cinema have it in the corner of the screen; the menus
+   (Settings, All Apps, Visuals, Phones, Environments) have the same button in the corner of the menu.
+   No live blur behind it: it sits over moving pictures, and a blur there is redrawn on every frame. */
+:root { --nx-x-size: 56px; --nx-x-top: clamp(12px, 2.2vh, 22px); --nx-x-right: clamp(14px, 1.6vw, 26px); }
+.nx-exit { box-sizing: border-box; flex: none; display: grid; place-items: center; width: var(--nx-x-size); height: var(--nx-x-size); min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,.24); background: rgba(8,10,20,.6); color: rgba(255,255,255,.92); box-shadow: 0 6px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+  font-size: 0; line-height: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: opacity .55s ease, transform .15s ease, background .15s ease; }
+.nx-exit svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; pointer-events: none; }
+.nx-exit:active { transform: scale(.92); background: rgba(255,255,255,.22); color: #fff; }
+#xpClose, #partyExit, #cnExit { position: absolute; top: var(--nx-x-top); right: var(--nx-x-right); z-index: 14; }
+/* over the full-screen experiences it fades away with the other controls and comes back on any touch */
+#xp.xp-idle #xpClose { opacity: 0; pointer-events: none; }
+/* Cinema: its top bar leaves room for the button */
+#cinema .cn-top { padding-right: calc(var(--nx-x-right) + var(--nx-x-size) + var(--nx-gap)); }
+
+/* ---------- Settings > What happened (the recorder's history) ---------- */
+.wh-now { display: grid; gap: .5vmin; margin-bottom: 2vmin; padding: 1.6vmin 2vmin; border: 1px solid var(--nx-line-strong); border-radius: var(--nx-r); background: var(--nx-glass-hi); }
+.wh-now b { font-size: var(--fs-caption); letter-spacing: .26em; color: var(--nx-ink-3); font-weight: 600; }
+.wh-now span { font-size: var(--fs-body); color: var(--nx-ink); line-height: 1.4; }
+.wh-list { display: grid; gap: 1vmin; margin: 1.6vmin 0 2.4vmin; }
+.wh-row { display: grid; gap: .4vmin; padding: 1.3vmin 1.8vmin; border: 1px solid var(--nx-line); border-left: 4px solid rgba(255,255,255,.25); border-radius: var(--nx-r); background: var(--nx-glass); }
+.wh-row i { font-style: normal; font-size: var(--fs-caption); color: var(--nx-ink-3); letter-spacing: .04em; }
+.wh-row b { font-weight: 500; font-size: var(--fs-body); color: var(--nx-ink); line-height: 1.35; }
+.wh-row span { font-size: var(--fs-caption); color: var(--nx-ink-3); }
+.wh-freeze, .wh-screen, .wh-memory-critical, .wh-start { border-left-color: #ff6b7a; }
+.wh-stall, .wh-held, .wh-memory, .wh-heat, .wh-music { border-left-color: #ffc861; }

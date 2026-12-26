@@ -2926,48 +2926,15 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     try { localStorage.setItem('nexus.party.sound', soundOn ? '1' : '0'); } catch (e) {}
     if (soundOn) sound(540, .09);
   });
-  document.getElementById('partyAccess').addEventListener('click', function () {
-    try { if (window.Android && Android.openNotificationAccess) Android.openNotificationAccess(); } catch (e) {}
-    document.getElementById('pHint').textContent = 'ENABLE NEXUS UNDER ANDROID NOTIFICATION ACCESS TO READ MEDIA SESSIONS';
-  });
   function setHint(text) { var hint = document.getElementById('pHint'); if (hint) hint.textContent = text; }
-  function updateMedia() {
-    if (!active || !window.Android || !Android.partyMediaInfo) return;
-    var info = {};
-    try { info = JSON.parse(Android.partyMediaInfo() || '{}'); } catch (e) {}
-    var status = document.getElementById('partyMediaStatus');
-    if (info.access === false) {
-      status.setAttribute('data-state', 'disconnected');
-      status.querySelector('span').textContent = 'NOTIFICATION ACCESS REQUIRED';
-      document.getElementById('pSong').textContent = 'Media access unavailable';
-      document.getElementById('partyArtist').textContent = 'Enable notification access';
-      document.getElementById('partyPrev').disabled = true;
-      document.getElementById('partyNext').disabled = true;
-      document.getElementById('partyToggle').disabled = true;
-      lastSong = ''; return;
-    }
-    var playing = !!info.playing, artist = info.artist && info.artist !== 'null' ? info.artist : '';
-    var mediaActive = !!info.app && (!!info.title || playing);
-    status.setAttribute('data-state', mediaActive ? (playing ? 'playing' : 'paused') : 'disconnected');
-    var appName = info.app === 'com.spotify.music' ? 'SPOTIFY' : (info.app ? String(info.app).split('.').pop().toUpperCase() : 'MEDIA SESSION');
-    status.querySelector('span').textContent = mediaActive ? appName + (playing ? ' · PLAYING' : ' · PAUSED') : 'MEDIA SESSION UNAVAILABLE';
-    document.getElementById('pSong').textContent = mediaActive ? (info.title || 'Untitled track') : 'No media playing';
-    document.getElementById('partyArtist').textContent = artist || (mediaActive ? 'Artist unavailable' : 'Connect a media player');
-    document.getElementById('partyPrev').disabled = !info.canPrevious;
-    document.getElementById('partyNext').disabled = !info.canNext;
-    document.getElementById('partyToggle').disabled = !info.canPlayPause;
-    document.getElementById('partyToggle').textContent = playing ? 'Ⅱ' : '▶';
-    var key = (info.app || '') + '|' + (info.title || '') + '|' + (info.artist || '');
-    if (mediaActive && key !== lastSong) {
-      if (lastSong) ripple(w * .5, h * .46, .85);
-      lastSong = key;
-    }
-    if (!mediaActive) lastSong = '';
-    if (audioSource === 'fallback') {
-      setHint(playing ? 'MUSIC ANALYSIS UNAVAILABLE · FIELD MOTION IS AMBIENT' : 'TOUCH ORBS OR SWIPE THE ENERGY FIELD');
-    }
+  // What is playing, and the music buttons, are the music bar's job (musicbar.js): the same bar as on the
+  // home screen, which shows when the screen is touched and fades away. Party Mode itself asks the box
+  // nothing; app.js tells it when the song changes, for the ripple through the field.
+  function onSong(playing, changed) {
+    if (!active) return;
+    if (changed) ripple(w * .5, h * .46, .85);
+    if (audioSource === 'fallback') setHint(playing ? 'MUSIC ANALYSIS UNAVAILABLE · FIELD MOTION IS AMBIENT' : 'TOUCH ORBS OR SWIPE THE ENERGY FIELD');
   }
-  function mediaTick() { if (active) updateMedia(); }
   var oldMeter = window.Nexus && Nexus._meter;
   if (window.Nexus) {
     Nexus._meter = function (all, low, mid, high) {
@@ -3064,15 +3031,11 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
     glInit();
     var token = runId;
     raf = requestAnimationFrame(function (t) { render(t, token); });
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(mediaTick, 2500);
-    updateMedia();
     wakeUi();
   }
   function stop() {
     active = false; runId++;
     if (raf) cancelAnimationFrame(raf); raf = 0;
-    if (pollTimer) clearInterval(pollTimer); pollTimer = 0;
     clearTimeout(idleTimer); if (root.classList.contains('party-idle')) root.classList.remove('party-idle');
     selected = null; pointer = null; gesture = null; impulses.length = 0; waves.length = 0; inkG = null; inkTwist.on = false; flowTouchReset(true);
     try { if (window.Android && Android.meterDetail) Android.meterDetail(false); } catch (e) {}
@@ -3111,7 +3074,7 @@ void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float i=smoothstep(.5,.08,
   soundButton.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
   soundButton.querySelector('span').textContent = soundOn ? 'SOUND FX ON' : 'SOUND FX OFF';
   setMode('pulse');
-  window.NexusParty = { setExperience: setExperience, setBackdrop: setBackdrop, setOrbLook: function (n) { setOrbLook(n); }, setLook: setLook,
+  window.NexusParty = { onSong: onSong, setExperience: setExperience, setBackdrop: setBackdrop, setOrbLook: function (n) { setOrbLook(n); }, setLook: setLook,
     state: function () { return { looks: { orb: orbLook, flow: fxLook.flow, ink: fxLook.ink }, memory: { on: !!fx.a, failed: fx.failed, frames: fx.frames, size: [fx.w, fx.h], inkx: !!INKX_SHADER }, orbLook: orbLook, lumen: { ok: LUM.ok, failed: LUM.failed, frames: LUM.frames, scaleK: LUM.scaleK, drawMs: LUM.drawMs, lost: LUM.lost, shocks: LUM.shocks.length, verts: lumLine.n, rings: lumLine.r || 0, points: lumLine.p || 0 }, experience: experience, backdrop: backdrop, gl: glOk, glFailed: glFailed, glFrames: glFrames, glScale: glScale, quality: glQuality, flowMix: flowMix, bgMix: bgMix, surge: surge, flowPhase: flowPhase, classicWeight: classicWeight, active: active, variant: glVariant,
       build: buildUp, beatPhase: beatPhase, beatPeriod: beatPeriod, beatConfidence: beatConfidence, burst: burstEnv, burstPower: burstPower, burstAge: burstAge, burstCount: burstCount, recoil: fieldRecoil,
       bassFast: bassFast, bassSlow: bassSlow, energyFast: energyFast, energySlow: energySlow,

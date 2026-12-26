@@ -1,5 +1,6 @@
-// NEXUS MUSIC BAR — a small music remote at the top of the screen: on the home screen, and floating over the
-// full-screen experiences (Liquid Dreams X, Hyperspace, Night Drive, the Visuals scenes and the others).
+// NEXUS MUSIC BAR — a small music remote at the top of the screen: on the home screen, and floating over
+// Party Mode and the full-screen experiences (Liquid Dreams X, Hyperspace, Night Drive, the Visuals scenes
+// and the others). It is the only music display in Nexus: Party Mode has no banner of its own.
 // Previous / play-pause / next, plus the song when Nexus can see it. It shows whenever the screen is touched
 // (and when an experience opens), then fades away after a few seconds so it never covers the picture. It only
 // takes touches on its own buttons: everything else works exactly as before.
@@ -9,7 +10,7 @@
 (function () {
   'use strict';
   var A = window.Android || null;
-  var xp = document.getElementById('xp'), home = document.getElementById('home');
+  var xp = document.getElementById('xp'), home = document.getElementById('home'), party = document.getElementById('party');
   if (!xp) return;
   var SHOW_MS = 4000;
   var bar = null, hideT = 0, pollT = 0, open = false, onHome = false, playing = null, lastTitle = '';
@@ -20,7 +21,9 @@
     return !!home && !hid('home') && hid('xp') && hid('panel') && hid('party') && !el('intro') && !document.hidden &&
       !(window.NexusCinema && NexusCinema.isOpen && NexusCinema.isOpen());
   }
-  function place(parent) { if (bar && bar.parentNode !== parent) parent.appendChild(bar); }
+  function place(parent) { if (bar && parent && bar.parentNode !== parent) parent.appendChild(bar); }
+  // the full-screen thing in front, if any: an experience, or Party Mode
+  function host() { return !hid('xp') ? xp : (party && !hid('party') ? party : null); }
 
   function pref(k) { try { return A && A.getPref ? A.getPref(k) : (localStorage.getItem('p_' + k) || ''); } catch (e) { return ''; } }
   function enabled() { return pref('musicBar') !== '0'; }
@@ -53,7 +56,7 @@
       b.classList.add('nxm-hit'); setTimeout(function () { b.classList.remove('nxm-hit'); }, 220);
       show(); setTimeout(poll, 900); setTimeout(poll, 2500);
     });
-    (onHome && home ? home : xp).appendChild(bar);
+    (onHome && home ? home : (host() || xp)).appendChild(bar);
     return bar;
   }
 
@@ -84,7 +87,7 @@
   function show() {
     if (!enabled()) return;
     if (!open) { onHome = homeFree(); if (!onHome) return; }
-    build(); place(open ? xp : home);
+    build(); place(open ? (host() || xp) : home);
     if (onHome && !pollT) { poll(); pollT = setInterval(poll, 2500); }
     bar.classList.remove('nxm-hide');
     clearTimeout(hideT);
@@ -96,7 +99,7 @@
     if (onHome) { hide(); onHome = false; }
     open = true;
     if (!enabled()) return;
-    build(); place(xp); poll(); show();
+    build(); place(host() || xp); poll(); show();
     clearInterval(pollT); pollT = setInterval(poll, 2500);
   }
   function stop() {
@@ -107,12 +110,18 @@
   // any touch on the experience brings the bar back (without taking the touch away from the experience)
   xp.addEventListener('pointerdown', function () { if (open) show(); }, { capture: true, passive: true });
   xp.addEventListener('keydown', function () { if (open) show(); }, true);
+  if (party) {
+    party.addEventListener('pointerdown', function () { if (open) show(); }, { capture: true, passive: true });
+    party.addEventListener('keydown', function () { if (open) show(); }, true);
+  }
   // and any touch on the home screen brings it in there (the touch still goes to whatever was tapped)
   if (home) home.addEventListener('pointerdown', function () { if (!open) show(); }, { capture: true, passive: true });
 
   function sync() {
-    if (xp.classList.contains('hidden')) { if (open) stop(); if (onHome && !homeFree()) { hide(); onHome = false; } }
-    else start();
+    var h = host();
+    if (!h) { if (open) stop(); if (onHome && !homeFree()) { hide(); onHome = false; } return; }
+    if (!open) start();
+    else if (bar && bar.parentNode !== h) { place(h); show(); }   // straight from Party Mode into an experience, or back
   }
   var mo = new MutationObserver(sync);
   ['xp', 'home', 'panel', 'party'].forEach(function (id) { var e = el(id); if (e) mo.observe(e, { attributes: true, attributeFilter: ['class'] }); });

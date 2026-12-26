@@ -102,6 +102,7 @@ jobs:
           node --check tools/voice-test/ink-machine.test.js
           node tools/voice-test/live-environments.test.js
           node tools/voice-test/cleanup-performance.test.js
+          node tools/voice-test/exit-buttons-and-recorder.test.js
 
       - name: Build APK
         run: |

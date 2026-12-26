@@ -742,7 +742,6 @@
       bar.addEventListener('click', function (e) {
         e.stopPropagation();
         var b = e.target.closest ? e.target.closest('button') : null; if (!b) return;
-        if (b.getAttribute('data-vxexit')) { if (window.Nexus && Nexus.back) Nexus.back(); else if (window.XP) XP.close(); return; }
         var c = b.getAttribute('data-vxc');
         if (PL && c === 'next') { var n = nextIndex(); plGo(n < 0 ? 0 : n); }
         else if (PL && c === 'prev') plGo(PL.i > 0 ? PL.i - 1 : PL.list.length - 1);
@@ -760,10 +759,11 @@
           (many ? '<button type="button" class="vx-ctl" data-vxc="prev" aria-label="Previous video">⏮</button><button type="button" class="vx-ctl" data-vxc="next" aria-label="Next video">⏭</button>' : '') +
           '<button type="button" class="vx-ctl vx-fav' + (fav ? ' on' : '') + '" data-vxc="fav" aria-pressed="' + fav + '" aria-label="Favourite">' + (fav ? '★ FAVOURITE' : '☆ FAVOURITE') + '</button>' +
           '<button type="button" class="vx-ctl' + (looping() ? ' on' : '') + '" data-vxc="loop" aria-pressed="' + looping() + '">⟲ REPEAT ' + (looping() ? 'ON' : 'OFF') + '</button>' +
-          '<button type="button" class="vx-exit" data-vxexit="1" aria-label="Exit Visuals">EXIT</button></div>' +
+          '</div>' +
         (many ? '<div class="vx-list">' + PL.list.map(function (k, i) { return '<button type="button" class="vx-pick' + (i === PL.i ? ' active' : '') + '" data-vx="' + k + '" aria-pressed="' + (i === PL.i) + '"><span>' + (i < 9 ? '0' : '') + (i + 1) + '</span>' + THEMES[k].name + '</button>'; }).join('') + '</div>' : '');
     } else {
-      bar.innerHTML = '<div class="vx-row"><button type="button" class="vx-exit" data-vxexit="1" aria-label="Exit Visuals">EXIT</button></div>';
+      // nothing to choose on a scene without a playlist: the way out is the exit button in the corner
+      bar.innerHTML = ''; bar.style.display = 'none'; return;
     }
     if (bar.parentNode !== layer) layer.appendChild(bar);
     bar.style.display = '';
